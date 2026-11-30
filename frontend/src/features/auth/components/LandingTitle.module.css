@@ -71,7 +71,8 @@
 }
 
 .playing .visual {
-  animation: soak 1.4s linear 1.9s both;
+  /* 재생 속도(--rate)가 빠르면 글자도 같은 비율로 빨리 */
+  animation: soak calc(1.4s / var(--rate, 1)) linear calc(1.9s / var(--rate, 1)) both;
 }
 
 .still .visual {

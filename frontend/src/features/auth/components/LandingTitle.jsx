@@ -11,6 +11,8 @@ const WORDS = [
 
 /** 이 시간 안에 재생이 시작되지 않으면(느린 망, 저전력 모드 등) 마지막 장면 그림으로 바꿈 */
 const START_TIMEOUT_MS = 3000
+/** 영상 없이 그림만 보여 줄 때 onDone까지 기다리는 시간 */
+const STILL_HOLD_MS = 1200
 
 function prefersReducedMotion() {
   return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
@@ -33,8 +35,10 @@ function pickIntroSrc() {
  * 영상 형식은 pickIntroSrc 참고 (사파리 = HEVC, 나머지 = WebM).
  * 움직임 줄이기 설정이거나 재생이 안 되면 마지막 장면 그림 + 글자를 바로 보여 줌.
  * 화면 낭독기는 "ART MATE"만 읽음
+ * rate: 재생 속도 (앱 첫 로딩 화면은 1.5배속). 글자 나타나는 때도 같이 맞춤
+ * onDone: 영상이 끝나면(그림으로 대신했으면 잠깐 뒤) 부름 — 첫 로딩 화면이 영상을 끝까지 보여 주는 데 씀
  */
-export default function LandingTitle() {
+export default function LandingTitle({ rate = 1, onDone }) {
   const videoRef = useRef(null)
   // loading: 재생 기다리는 중 / playing: 재생 중(글자 칠하기) / still: 마지막 장면 그림
   const [phase, setPhase] = useState(() => (prefersReducedMotion() ? 'still' : 'loading'))
@@ -48,6 +52,7 @@ export default function LandingTitle() {
       setPhase(next)
     }
     const timer = setTimeout(() => settle('still'), START_TIMEOUT_MS)
+    if (videoRef.current) videoRef.current.playbackRate = rate
     videoRef.current
       ?.play()
       .then(() => settle('playing'))
@@ -56,10 +61,17 @@ export default function LandingTitle() {
       settled = true
       clearTimeout(timer)
     }
-  }, [phase])
+  }, [phase, rate])
+
+  // 영상 대신 마지막 장면 그림을 보여 줄 때는 로고를 잠깐 보여 준 뒤 끝난 것으로
+  useEffect(() => {
+    if (phase !== 'still' || !onDone) return undefined
+    const timer = setTimeout(onDone, STILL_HOLD_MS)
+    return () => clearTimeout(timer)
+  }, [phase, onDone])
 
   return (
-    <span className={`${styles.box} ${styles[phase]}`}>
+    <span className={`${styles.box} ${styles[phase]}`} style={{ '--rate': rate }}>
       <span className={styles.srOnly}>ART MATE</span>
 
       <span className={styles.stage} aria-hidden>
@@ -73,6 +85,7 @@ export default function LandingTitle() {
             playsInline
             preload="auto"
             disablePictureInPicture
+            onEnded={onDone}
             src={pickIntroSrc()}
           />
         )}
