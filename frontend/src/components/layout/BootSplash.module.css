@@ -1,0 +1,9 @@
+/* 앱 첫 로딩: 화면 가운데 랜딩 영상 로고 */
+.screen {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100dvh;
+  padding: var(--space-10) var(--gutter);
+  background: var(--color-bg);
+}

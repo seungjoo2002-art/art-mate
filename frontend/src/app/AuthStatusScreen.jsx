@@ -1,4 +1,5 @@
 import { Button } from '../components/ui'
+import BootSplash from '../components/layout/BootSplash'
 import FullScreenStatus from '../components/layout/FullScreenStatus'
 import { toErrorMessage } from '../utils/errorMessages'
 import { useAuth } from './providers/AuthContext'
@@ -38,5 +39,6 @@ export default function AuthStatusScreen() {
     )
   }
 
-  return <FullScreenStatus />
+  // 로그인 상태로 앱을 열 때 정보 불러오는 동안: 스피너 대신 랜딩 고양이 + 로고
+  return <BootSplash />
 }
