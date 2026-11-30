@@ -36,12 +36,13 @@ function pickIntroSrc() {
  * 움직임 줄이기 설정이거나 재생이 안 되면 마지막 장면 그림 + 글자를 바로 보여 줌.
  * 화면 낭독기는 "ART MATE"만 읽음
  * rate: 재생 속도 (앱 첫 로딩 화면은 1.5배속). 글자 나타나는 때도 같이 맞춤
+ * still: 영상 없이 마지막 장면 그림만 (이미 한 번 재생한 뒤)
  * onDone: 영상이 끝나면(그림으로 대신했으면 잠깐 뒤) 부름 — 첫 로딩 화면이 영상을 끝까지 보여 주는 데 씀
  */
-export default function LandingTitle({ rate = 1, onDone }) {
+export default function LandingTitle({ rate = 1, onDone, still = false }) {
   const videoRef = useRef(null)
   // loading: 재생 기다리는 중 / playing: 재생 중(글자 칠하기) / still: 마지막 장면 그림
-  const [phase, setPhase] = useState(() => (prefersReducedMotion() ? 'still' : 'loading'))
+  const [phase, setPhase] = useState(() => (still || prefersReducedMotion() ? 'still' : 'loading'))
 
   useEffect(() => {
     if (phase !== 'loading') return undefined
