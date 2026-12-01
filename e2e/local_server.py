@@ -6,9 +6,12 @@ POST /__e2e/drain runs the job queue once (like the GitHub Actions worker).
 POST /__e2e/storage/put stores a browser upload (relayed by Playwright) in the in-memory Storage.
 GET /__e2e/storage/get serves an in-memory object (Playwright fulfils fake Signed URLs with it).
 v1.3: AI 수정본 — 가짜 이미지 편집기(원본을 받아 눈에 띄게 바꾼 이미지, 실제 OpenAI 호출 없음).
+v1.5: 실기 모의고사 합격작 비교 — 기본은 FakeVision(호출 없음). E2E_REAL_GEMINI=1 이고 환경 변수
+GEMINI_API_KEY가 있으면 실제 Gemini로 학생 분석을 돌린다 (모델: MOCK_EXAM_*_MODEL 환경 변수).
 """
 
 import io
+import os
 import json
 import re
 import sys
@@ -16,6 +19,7 @@ import time
 import uuid
 
 BACKEND = sys.argv[1]
+REAL_GEMINI = os.environ.get("E2E_REAL_GEMINI") == "1" and bool(os.environ.get("GEMINI_API_KEY"))
 OUT = sys.argv[2]
 DB = sys.argv[3]
 sys.path.insert(0, BACKEND)
@@ -125,6 +129,14 @@ app = create_app(
         growth_recent_window=2,  # 작품 4개로 최근·이전 비교 확인
         image_edit_enabled=True,  # v1.3 AI 수정본 (가짜 편집기)
         log_level="WARNING",
+        # v1.5 실기 모의고사 합격작 비교 분석
+        mock_exam_analysis_enabled=True,
+        gemini_api_key=os.environ.get("GEMINI_API_KEY") if REAL_GEMINI else "e2e-fake-key",
+        **{
+            f"mock_exam_{role}_model": os.environ[f"MOCK_EXAM_{role.upper()}_MODEL"]
+            for role in ("accepted", "student", "feedback", "trend")
+            if os.environ.get(f"MOCK_EXAM_{role.upper()}_MODEL")
+        },
     )
 )
 app.state.token_verifier = make_verifier(tokens)
@@ -134,6 +146,14 @@ app.state.shared_storage = FakeStorage(bucket="shared-artworks")
 app.state.revision_storage = FakeStorage(bucket="ai-revisions")
 llm = GroundedLlm()
 editor = FakeEditor()
+if REAL_GEMINI:
+    from app.mock_exam_analysis.gemini_vision import GeminiVisionClient  # noqa: E402
+
+    mock_vision = GeminiVisionClient(app.state.settings)
+else:
+    from tests.fake_ai import FakeVision  # noqa: E402
+
+    mock_vision = FakeVision()
 
 
 @app.post("/__e2e/drain", include_in_schema=False)
@@ -146,6 +166,7 @@ async def drain() -> dict:
         fetcher=BucketFetcher(app.state.audio_storage, app.state.storage),
         worker_id="e2e",
         image_editor=editor,
+        mock_exam_vision=mock_vision,
     )
     count = 0
     while count < 20 and await runner.run_once():

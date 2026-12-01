@@ -32,9 +32,19 @@ def test_supported_job_types_follow_capabilities() -> None:
     assert supported_job_types(settings, has_stt=False, has_llm=True) == {AiJobType.SUMMARIZE}
     growth = make_settings(growth_ai_enabled=True)
     assert supported_job_types(growth, has_stt=True, has_llm=True) == set(AiJobType) - {
-        AiJobType.IMAGE_REVISE
+        AiJobType.IMAGE_REVISE,
+        AiJobType.MOCK_EXAM_ANALYZE,
     }
-    assert supported_job_types(growth, has_stt=True, has_llm=True, has_image=True) == set(AiJobType)
+    assert supported_job_types(growth, has_stt=True, has_llm=True, has_image=True) == set(
+        AiJobType
+    ) - {AiJobType.MOCK_EXAM_ANALYZE}
+    # v1.5 합격작 비교 분석은 Gemini 멀티모달 클라이언트가 있을 때만
+    assert supported_job_types(
+        growth, has_stt=True, has_llm=True, has_image=True, has_mock_exam=True
+    ) == set(AiJobType)
+    assert supported_job_types(settings, has_stt=False, has_llm=False, has_mock_exam=True) == {
+        AiJobType.MOCK_EXAM_ANALYZE
+    }
     # v1.3 AI 수정본은 요약 LLM과 무관하게 이미지 수정 클라이언트가 있을 때만
     assert supported_job_types(settings, has_stt=False, has_llm=False, has_image=True) == {
         AiJobType.IMAGE_REVISE
