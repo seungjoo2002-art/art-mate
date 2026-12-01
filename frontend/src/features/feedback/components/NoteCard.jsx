@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useConfirm } from '../../../app/providers/ConfirmContext'
 import { ChevronRight, NotebookPen, Pencil, Trash2 } from 'lucide-react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { usePolling } from '../../../hooks/usePolling'
@@ -19,6 +20,7 @@ function formatTime(iso) {
 
 /** 타임라인의 텍스트 첨삭 카드. onChanged: 목록 다시 불러오기 */
 export default function NoteCard({ note, options, onChanged }) {
+  const confirm = useConfirm()
   const navigate = useNavigate()
   const location = useLocation()
   const [expanded, setExpanded] = useState(false)
@@ -57,9 +59,14 @@ export default function NoteCard({ note, options, onChanged }) {
     await requestNoteSummary(note.id, { regenerate })
   }
 
-  function handleDelete() {
-    if (!window.confirm('이 첨삭을 삭제할까요? AI 정리도 함께 삭제되고 성장 분석에서 빠져요.'))
-      return
+  async function handleDelete() {
+    const ok = await confirm({
+      title: '이 첨삭을 삭제할까요?',
+      message: 'AI 정리도 함께 삭제되고 성장 분석에서 빠져요.',
+      confirmLabel: '삭제하기',
+      danger: true,
+    })
+    if (!ok) return
     run(() => deleteNote(note.id))
   }
 

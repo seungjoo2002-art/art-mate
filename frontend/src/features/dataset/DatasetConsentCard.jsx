@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useConfirm } from '../../app/providers/ConfirmContext'
 import { Button, Card, Checkbox, Input } from '../../components/ui'
 import { useAsync } from '../../hooks/useAsync'
 import { toErrorMessage } from '../../utils/errorMessages'
@@ -13,6 +14,7 @@ const thisMonth = () => new Date().toISOString().slice(0, 7)
  * 만 14세 미만은 보호자 동의 절차가 준비되기 전까지 동의할 수 없다.
  */
 export default function DatasetConsentCard() {
+  const confirm = useConfirm()
   const { data: consent, reload } = useAsync(getDatasetConsent)
   const [birth, setBirth] = useState('')
   const [agreed, setAgreed] = useState(false)
@@ -36,8 +38,14 @@ export default function DatasetConsentCard() {
     run(() =>
       grantDatasetConsent({ policyVersion: consent.required_version, birthYearMonth: birth }),
     )
-  const revoke = () => {
-    if (!window.confirm('학습 활용 동의를 철회할까요? 이후 학습 데이터에서 바로 빠져요.')) return
+  const revoke = async () => {
+    const ok = await confirm({
+      title: '학습 활용 동의를 철회할까요?',
+      message: '이후 학습 데이터에서 바로 빠져요.',
+      confirmLabel: '철회하기',
+      danger: true,
+    })
+    if (!ok) return
     run(revokeDatasetConsent)
   }
 

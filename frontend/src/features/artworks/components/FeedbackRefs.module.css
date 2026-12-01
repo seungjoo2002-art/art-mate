@@ -50,7 +50,7 @@
 .gone {
   display: grid;
   place-items: center;
-  font-size: 10px;
+  font-size: var(--text-xs);
   color: var(--color-text-muted);
   text-align: center;
 }
@@ -64,7 +64,7 @@
   padding: 1px 3px;
   background: rgb(0 0 0 / 50%);
   color: #fff;
-  font-size: 9px;
+  font-size: 11px; /* 52px 썸네일 위 글자라 한 단계만 키움 */
   white-space: nowrap;
   text-overflow: ellipsis;
 }
