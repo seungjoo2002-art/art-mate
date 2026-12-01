@@ -308,6 +308,13 @@ class Settings(BaseSettings):
     mock_exam_gemini_tier: Literal["free", "paid"] = "paid"
     # 호출 사이 최소 간격 (초, 무료 등급 분당 한도 대응)
     mock_exam_min_call_interval_seconds: float = Field(default=0.0, ge=0, le=120)
+    # 합격작 분석 동시 호출 수 (유료 등급 분당 한도 안에서). 1이면 순서대로
+    mock_exam_concurrency: int = Field(default=1, ge=1, le=16)
+    # OpenCV 지표를 Gemini 지시문에 보조 정보로 넣을지. 2026-12-02 실제 비교(합격작 4장 x 2회)에서
+    # 넣으면
+    # 작품 간 구분력·촬영 변화 안정성이 조금 낮아져 기본은 끔 (지표는 품질·분포·학생 비교에 계속
+    # 사용)
+    mock_exam_prompt_metrics: bool = False
     mock_exam_max_output_tokens: int = Field(default=12000, ge=1024, le=65536)
     # Gemini 3 사고 수준 (빈 값 = 모델 기본, low = 빠르고 토큰 적음). 무료 등급 지연·시간 초과 대응
     mock_exam_thinking_level: Literal["", "low", "high"] = ""

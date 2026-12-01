@@ -185,13 +185,15 @@ def wait_photos(page, label, n, timeout=20000):
 NINE = ["건국대학교", "경희대학교", "국민대학교", "단국대학교(죽전)", "서울과학기술대학교",
         "서울대학교", "숙명여자대학교", "이화여자대학교", "중앙대학교"]
 GROUP = ["산업디자인학과", "실내디자인학과", "패션디자인학과", "조형예술학과"]
-STUDENT_IMAGE = os.environ.get("E2E_STUDENT_IMAGE")  # 실제 분석 시연용 이미지 (없으면 그린 그림)
+# 실제 분석 시연용 '학생 작품 자리' 이미지 (학년도별). 실제 학생 작품이 아니라, 응시한 실기고사의 기준에
+# 들어 있지 않은 다른 학년도 합격작을 쓴다 (예: 2024 응시 → 2025 합격작). 없으면 그린 그림
+STUDENT_IMAGES = {y: os.environ.get(f"E2E_STUDENT_IMAGE_{y}") for y in (2024, 2025)}
 
 
-def student_file(tag):
-    if STUDENT_IMAGE:
-        data = open(STUDENT_IMAGE, "rb").read()
-        return {"name": f"{tag}.png", "mimeType": "image/png", "buffer": data}
+def student_file(tag, year):
+    path = STUDENT_IMAGES.get(year)
+    if path:
+        return {"name": f"{tag}.png", "mimeType": "image/png", "buffer": open(path, "rb").read()}
     return drawing(f"{tag}-f1", (60, 60, 200))
 
 
@@ -271,7 +273,7 @@ def flow(browser, mobile, dept, year):
     attempt_id = page.url.rsplit("/", 1)[1]
     check(f"{tag} 진행 화면에 고른 학과", dept in text(page))
     shot(page, f"{tag}-08-attempt")
-    page.get_by_label("완성 사진 올리기").set_input_files([student_file(f"{tag}-final")])
+    page.get_by_label("완성 사진 올리기").set_input_files([student_file(f"{tag}-final", year)])
     wait_photos(page, "완성 단계 사진", 1, timeout=30000)
     check(f"{tag} 진행 화면 가로 스크롤 없음", not hscroll(page))
     shot(page, f"{tag}-09-upload")

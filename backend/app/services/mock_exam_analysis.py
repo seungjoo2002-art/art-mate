@@ -492,7 +492,15 @@ class AcceptedWorkPipeline:
             exam = await s.get(PracticalExam, exam_id)
             assert exam is not None
             existing = await exam_candidates(s, exam)
-            if existing:
+            # 탐색을 이미 했으면 (남긴 후보가 0개여도) 다시 호출하지 않는다 — 후보가 바뀌면 작품별
+            # 분석
+            # 캐시(특징 키 목록)가 맞지 않아 전체 재분석이 일어나기 때문
+            done = await s.scalar(
+                select(ArtFeatureTaxonomy.id).where(
+                    ArtFeatureTaxonomy.key == f"discovery.{exam_tag(exam)}"
+                )
+            )
+            if existing or done:
                 return existing
             works = await self._works(s, exam_id)
         images = []
@@ -513,6 +521,16 @@ class AcceptedWorkPipeline:
         )
         kept = [c for c in candidates if not c["subject_specific"]]
         async with self.sf() as s:
+            s.add(
+                ArtFeatureTaxonomy(
+                    id=uuid.uuid4(),
+                    key=f"discovery.{tag}",
+                    category=ArtFeatureCategory.OTHER,
+                    label="공통 후보 탐색 완료 표시",
+                    description=f"kept={len(kept)} dropped={len(candidates) - len(kept)}",
+                    synonyms=[],
+                )
+            )
             for c in kept:
                 s.add(
                     ArtFeatureTaxonomy(
@@ -536,7 +554,7 @@ class AcceptedWorkPipeline:
         model: str,
         candidates: list[dict[str, str]],
         *,
-        use_metrics: bool = True,
+        use_metrics: bool | None = None,
         force: bool = False,
         label: str | None = None,
         persist: bool = True,
@@ -564,6 +582,8 @@ class AcceptedWorkPipeline:
                     return {"cached": True}
             m = await self.metrics_for(s, work)
             await s.commit()
+            if use_metrics is None:
+                use_metrics = self.settings.mock_exam_prompt_metrics
             key_values = metrics.key_values(m.metrics) if use_metrics and m.metrics else None
             image = self.store.get(work.analysis_path or work.original_path)
             exam_id = work.exam_id
@@ -666,17 +686,26 @@ class AcceptedWorkPipeline:
             works = await self._works(s, exam_id)
             candidates = await exam_candidates(s, exam)
         stats = {"analyzed": 0, "cached": 0, "failed": 0}
-        for w in works[:limit]:
-            if w.analysis_status == AnalysisRunStatus.FAILED and not retry_failed:
-                continue
-            try:
-                r = await self.analyze_work(w.id, model, candidates)
-            except AnalysisError as exc:
-                stats["failed"] += 1
-                self.log(f"  실패 {w.original_filename}: {exc.code}")
-                continue
-            stats["cached" if r.get("cached") else "analyzed"] += 1
-            self.log(f"  {w.original_filename}: {'캐시' if r.get('cached') else 'OK'}")
+        gate = asyncio.Semaphore(self.settings.mock_exam_concurrency)
+
+        async def one(w: AcceptedWork) -> None:
+            async with gate:
+                try:
+                    r = await self.analyze_work(w.id, model, candidates)
+                except AnalysisError as exc:
+                    stats["failed"] += 1
+                    self.log(f"  실패 {w.original_filename}: {exc.code}")
+                    return
+                stats["cached" if r.get("cached") else "analyzed"] += 1
+                self.log(f"  {w.original_filename}: {'캐시' if r.get('cached') else 'OK'}")
+
+        todo = [
+            w
+            for w in works[:limit]
+            if not (w.analysis_status == AnalysisRunStatus.FAILED and not retry_failed)
+        ]
+        # 동시 실행 (QuotaExhausted·BudgetExceeded는 그대로 올라가 전체를 멈춘다)
+        await asyncio.gather(*(one(w) for w in todo))
         return stats
 
     # ------------------------------------------------------------------ 집계
@@ -1060,7 +1089,9 @@ async def analyze_student_image(
         MockExamAiPurpose.STUDENT_FEATURES,
         model=student_model,
         system=prompts.SAFETY,
-        prompt=prompts.feature_prompt(candidates, key_values),
+        prompt=prompts.feature_prompt(
+            candidates, key_values if settings.mock_exam_prompt_metrics else None
+        ),
         images=[jpeg],
         schema=prompts.FEATURE_SCHEMA,
         parse=lambda d: prompts.parse_features(d, keys),

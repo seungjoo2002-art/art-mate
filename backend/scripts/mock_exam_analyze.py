@@ -34,7 +34,7 @@ from sqlalchemy import select
 from app.core.config import get_settings
 from app.db.session import create_database
 from app.mock_exam_analysis import aggregate, imaging, metrics, prompts
-from app.mock_exam_analysis.gemini_vision import GeminiVisionClient
+from app.mock_exam_analysis.gemini_vision import GeminiVisionClient, estimate_cost
 from app.mock_exam_analysis.store import PrivateStore
 from app.mock_exam_analysis.taxonomy import BY_KEY, FEATURES
 from app.models.enums import AnalysisRunStatus, MockExamAiPurpose
@@ -213,7 +213,10 @@ def _agreement(a: dict[str, Any], b: dict[str, Any]) -> dict[str, float]:
 
 
 async def cmd_compare(pipe: AcceptedWorkPipeline, settings: Any, args: argparse.Namespace) -> None:
-    """대표 표본 소규모 비교: 모델 × (OpenCV 보조 있음/없음) × 반복. 결과는 저장하지 않는다(실험)."""
+    """대표 표본 비교: 모델 × (OpenCV 보조 없음/있음) × 반복 (병렬). 결과는 DB 특징에 저장하지 않는다(실험).
+
+    --reuse NAME[,NAME]: 이전 보고서에서 같은 표본·반복이 다 끝난 설정은 다시 호출하지 않고 재사용한다.
+    """
     models = args.models.split(",")
     sample: list[AcceptedWork] = []
     async with pipe.sf() as s:
@@ -222,54 +225,73 @@ async def cmd_compare(pipe: AcceptedWorkPipeline, settings: Any, args: argparse.
             works = await pipe._works(s, exam.id)
             step = max(1, len(works) // args.sample)
             sample += works[::step][: args.sample]
-    print(f"표본 {len(sample)}장: {[w.original_filename for w in sample]}")
-    report: dict[str, Any] = {"sample": [w.original_filename for w in sample], "configs": {}}
+    names = [w.original_filename for w in sample]
+    print(f"표본 {len(sample)}장: {names}")
+    previous: dict[str, Any] = {}
+    path = REPORTS / "model_comparison.json"
+    if path.exists():
+        previous = json.loads(path.read_text(encoding="utf-8"))
+    report: dict[str, Any] = {"sample": names, "configs": {}, "reused": []}
+    values_by_work: dict[str, dict[str, float]] = {}
+    for w in sample:
+        values_by_work[str(w.id)] = metrics.key_values(await _metrics(pipe, w.id))
+    gate = asyncio.Semaphore(settings.mock_exam_concurrency)
+
+    async def run(w: AcceptedWork, model: str, use_metrics: bool, r: int) -> dict[str, Any] | None:
+        async with gate:
+            name = f"{model}{'+opencv' if use_metrics else ''}"
+            try:
+                out = await pipe.analyze_work(
+                    w.id,
+                    model,
+                    [],
+                    use_metrics=use_metrics,
+                    persist=False,
+                    label=f"cmp:{name}:r{r}",
+                )
+            except AnalysisError as exc:
+                print(f"  {name} {w.original_filename} r{r}: 실패 {exc.code}")
+                return {"error": exc.code}
+            resp = out["response"]
+            st = _run_stats(out["parsed"], values_by_work[str(w.id)]) | {
+                "latency_ms": resp.latency_ms,
+                "input_tokens": resp.input_tokens,
+                "output_tokens": resp.output_tokens,
+                "cost": float(estimate_cost(model, resp.input_tokens, resp.output_tokens)),
+            }
+            print(
+                f"  {name} {w.original_filename} r{r}: 관찰 {len(st['observed'])} 불확실 {st['uncertain']} "
+                f"모순 {len(st['metric_contradictions'])} {resp.latency_ms}ms"
+            )
+            return st
+
+    reuse = set(filter(None, (args.reuse or "").split(",")))
     for model in models:
         for use_metrics in (False, True):
             name = f"{model}{'+opencv' if use_metrics else ''}"
-            runs: list[dict[str, Any]] = []
-            failures = 0
-            for w in sample:
-                async with pipe.sf() as s:
-                    work = await s.get(AcceptedWork, w.id)
-                    assert work is not None
-                    m = await pipe.metrics_for(s, work)
-                    await s.commit()
-                    values = metrics.key_values(m.metrics)
-                per = []
-                for r in range(args.repeats):
-                    try:
-                        out = await pipe.analyze_work(
-                            w.id,
-                            model,
-                            [],
-                            use_metrics=use_metrics,
-                            persist=False,
-                            label=f"cmp:{name}:r{r}",
-                        )
-                    except AnalysisError as exc:
-                        failures += 1
-                        print(f"  {name} {w.original_filename} r{r}: 실패 {exc.code}")
-                        continue
-                    except QuotaExhausted as exc:
-                        report.setdefault("quota_exhausted", {})[name] = {
-                            "quota_id": exc.quota_id,
-                            "retry_after_s": exc.retry_after,
-                        }
-                        print(f"  {name}: 무료 할당량 소진 → 이 설정은 건너뜀 (다시 열리면 재실행)")
-                        break
-                    resp = out["response"]
-                    st = _run_stats(out["parsed"], values) | {
-                        "latency_ms": resp.latency_ms,
-                        "input_tokens": resp.input_tokens,
-                        "output_tokens": resp.output_tokens,
-                        "cost": float(resp.cost),
-                    }
-                    per.append(st)
-                    print(
-                        f"  {name} {w.original_filename} r{r}: 관찰 {len(st['observed'])} 불확실 {st['uncertain']} "
-                        f"모순 {len(st['metric_contradictions'])} {resp.latency_ms}ms ${float(resp.cost):.4f}"
-                    )
+            old = (previous.get("configs") or {}).get(name)
+            if (
+                name in reuse
+                and old
+                and previous.get("sample") == names
+                and all(
+                    len([x for x in w["runs"] if "observed" in x]) >= args.repeats
+                    for w in old["runs"]
+                )
+            ):
+                report["configs"][name] = old
+                report["reused"].append(name)
+                print(f"  {name}: 이전 결과 재사용 (같은 표본·프롬프트·모델)")
+                continue
+            jobs = [run(w, model, use_metrics, r) for w in sample for r in range(args.repeats)]
+            results = await asyncio.gather(*jobs)
+            runs = []
+            for i, w in enumerate(sample):
+                per = [
+                    x
+                    for x in results[i * args.repeats : (i + 1) * args.repeats]
+                    if x and "observed" in x
+                ]
                 runs.append(
                     {
                         "work": w.original_filename,
@@ -277,58 +299,89 @@ async def cmd_compare(pipe: AcceptedWorkPipeline, settings: Any, args: argparse.
                         "consistency": _agreement(per[0], per[1]) if len(per) >= 2 else None,
                     }
                 )
-            report["configs"][name] = {"runs": runs, "failures": failures}
-            print(await spent_line(pipe.ai))
-    # 촬영 환경 변화 안정성: 표본 1장을 변형해 같은 설정으로 1회씩
+            report["configs"][name] = {
+                "runs": runs,
+                "failures": sum(1 for x in results if not x or "error" in x),
+            }
+    # 촬영 환경 변화 안정성: 표본 1장을 변형해 설정마다 1회
     w = sample[0]
     async with pipe.sf() as s:
         work = await s.get(AcceptedWork, w.id)
         assert work is not None
         original = pipe.store.get(work.analysis_path or work.original_path)
-    variant = perturb(original)
-    report["robustness"] = {}
-    for model in models:
-        for use_metrics in (False, True):
-            name = f"{model}{'+opencv' if use_metrics else ''}"
-            prepared = imaging.prepare(variant, max_side=settings.mock_exam_analysis_max_side)
-            values_v, _ = metrics.extract(prepared.rgb, prepared.quality)
-            kv = metrics.key_values(values_v)
-            keys = [f.key for f in FEATURES]
-            if name in report.get("quota_exhausted", {}) or not report["configs"][name]["runs"]:
-                continue
+    prepared = imaging.prepare(perturb(original), max_side=settings.mock_exam_analysis_max_side)
+    kv_v = metrics.key_values(metrics.extract(prepared.rgb, prepared.quality)[0])
+    keys = [f.key for f in FEATURES]
+    variant = prepared.jpeg()
+
+    async def robust(model: str, use_metrics: bool) -> tuple[str, dict[str, Any]]:
+        name = f"{model}{'+opencv' if use_metrics else ''}"
+        async with gate:
             try:
-                parsed, resp = await pipe.ai.call(
+                parsed, _ = await pipe.ai.call(
                     MockExamAiPurpose.MODEL_COMPARISON,
                     model=model,
                     system=prompts.SAFETY,
-                    prompt=prompts.feature_prompt([], kv if use_metrics else None),
-                    images=[prepared.jpeg()],
+                    prompt=prompts.feature_prompt([], kv_v if use_metrics else None),
+                    images=[variant],
                     schema=prompts.FEATURE_SCHEMA,
-                    parse=lambda d, keys=keys: prompts.parse_features(d, keys),
+                    parse=lambda d: prompts.parse_features(d, keys),
                     label=f"cmp:{name}:perturbed",
                 )
             except (AnalysisError, QuotaExhausted) as exc:
-                report["robustness"][name] = {"error": getattr(exc, "code", "QUOTA_EXHAUSTED")}
-                continue
-            st = _run_stats(parsed, kv)
-            base = next((r["runs"] for r in report["configs"][name]["runs"] if r["runs"]), [])
-            orig = metrics.key_values(await _metrics(pipe, w.id))
-            report["robustness"][name] = {
-                "vs_original": _agreement(base[0], st) if base else None,
-                "metric_shift": {
-                    k: round(kv[k] - orig[k], 4)
-                    for k in (
-                        "saturation_mean",
-                        "luminance_std",
-                        "content_occupancy",
-                        "edge_density",
-                    )
-                },
-            }
-            print(f"  안정성 {name}: {report['robustness'][name]['vs_original']}")
-    path = write_report("model_comparison", report)
-    print(f"보고서: {path}")
+                return name, {"error": getattr(exc, "code", "QUOTA_EXHAUSTED")}
+        st = _run_stats(parsed, kv_v)
+        base = report["configs"][name]["runs"][0]["runs"]
+        return name, {"vs_original": [_agreement(b, st) for b in base]}
+
+    report["robustness"] = dict(
+        await asyncio.gather(*(robust(m, u) for m in models for u in (False, True)))
+    )
+    orig = values_by_work[str(w.id)]
+    report["metric_shift_under_perturbation"] = {
+        k: round(kv_v[k] - orig[k], 4) for k in sorted(kv_v)
+    }
+    report["summary"] = summarize(report)
+    write_report("model_comparison", report)
+    for name, s in report["summary"].items():
+        print(f"{name:34} {json.dumps(s, ensure_ascii=False)}")
     print(await spent_line(pipe.ai))
+
+
+def summarize(report: dict[str, Any]) -> dict[str, Any]:
+    """설정별 요약: 반복 일관성(같은 작품), 작품 구분(다른 작품끼리 겹침, 낮을수록 구분 잘함), 관찰 수, 모순,
+    촬영 변화 안정성, 응답 시간, 비용(유료 단가 기준 추정)."""
+    out = {}
+    for name, c in report["configs"].items():
+        runs = [x for w in c["runs"] for x in w["runs"]]
+        if not runs:
+            out[name] = {"error": "no runs"}
+            continue
+        cons = [w["consistency"]["jaccard_observed"] for w in c["runs"] if w.get("consistency")]
+        firsts = [w["runs"][0] for w in c["runs"] if w["runs"]]
+        cross = [
+            _agreement(a, b)["jaccard_observed"]
+            for i, a in enumerate(firsts)
+            for b in firsts[i + 1 :]
+        ]
+        rob = [
+            x["jaccard_observed"]
+            for x in (report.get("robustness", {}).get(name, {}).get("vs_original") or [])
+        ]
+        out[name] = {
+            "runs": len(runs),
+            "failures": c.get("failures", 0),
+            "observed_avg": round(statistics.fmean(len(x["observed"]) for x in runs), 2),
+            "uncertain_avg": round(statistics.fmean(x["uncertain"] for x in runs), 2),
+            "contradictions": sum(len(x["metric_contradictions"]) for x in runs),
+            "repeat_consistency": round(statistics.fmean(cons), 3) if cons else None,
+            "cross_work_overlap": round(statistics.fmean(cross), 3) if cross else None,
+            "perturbation_stability": round(statistics.fmean(rob), 3) if rob else None,
+            "evidence_chars_avg": round(statistics.fmean(x["evidence_chars_avg"] for x in runs), 1),
+            "latency_s_avg": round(statistics.fmean(x["latency_ms"] for x in runs) / 1000, 1),
+            "cost_per_call_usd": round(statistics.fmean(x.get("cost", 0) for x in runs), 4),
+        }
+    return out
 
 
 async def _metrics(pipe: AcceptedWorkPipeline, work_id: uuid.UUID) -> dict[str, Any]:
@@ -419,6 +472,7 @@ async def cmd_run_all(pipe: AcceptedWorkPipeline, settings: Any, args: argparse.
     """무료 할당량에 맞춘 이어서 실행: 후보 탐색 → 작품별 분석(2024→2025) → 모두 끝나면 집계 → 홀드아웃 → 경향.
     각 단계는 캐시되므로 매일 같은 명령을 다시 실행하면 남은 것만 한다. 할당량이 끝나면 QuotaExhausted로 멈춘다."""
     years = args.years or [2024, 2025]
+    args.years = years  # 홀드아웃 단계도 같은 학년도 목록을 쓴다
     exams = {}
     for year in years:
         async with pipe.sf() as s:
@@ -504,6 +558,7 @@ async def main() -> int:
     p.add_argument("--year", type=int, action="append", dest="years", default=None)
     p.add_argument("--sample", type=int, default=2, help="학년도당 표본 수")
     p.add_argument("--repeats", type=int, default=2)
+    p.add_argument("--reuse", default=None, help="이전 보고서에서 재사용할 설정 이름 (쉼표)")
     p = sub.add_parser("trend")
     p.add_argument("--model", required=True)
     p.add_argument("--trend-model", required=True)

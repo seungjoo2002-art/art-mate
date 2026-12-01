@@ -810,3 +810,59 @@ async def test_free_tier_never_sends_real_student_work(  # type: ignore[no-untyp
     assert len(v2.calls) == 2
     state = (await client.get(f"{API}/attempts/{a2['id']}", headers=s2.headers)).json()
     assert state["comparison"]["status"] == "READY"
+
+
+async def test_parallel_analysis_no_duplicate_calls(  # type: ignore[no-untyped-def]
+    app, client, actors, catalog, tmp_path
+) -> None:
+    """동시 호출(MOCK_EXAM_CONCURRENCY)로 분석해도 작품마다 정확히 1번 호출, 다시 실행하면 0번."""
+    settings = _settings(
+        app, mock_exam_concurrency=4, mock_exam_private_dir=str(tmp_path / "store")
+    )
+    items = []
+    for i in range(6):
+        (tmp_path / f"p{i}.png").write_bytes(_art(300 + i))
+        items.append(
+            {
+                "exam": {
+                    "university_slug": "konkuk",
+                    "unit_name": UNIT,
+                    "admission_year": 2025,
+                    "track": "EARLY",
+                    "exam_title": "수시 공통 실기",
+                },
+                "file": f"p{i}.png",
+                "source": "t",
+                "usage_rights": "t",
+                "rights_status": "CONFIRMED",
+                "caption_band": False,
+            }
+        )
+    vision = FakeVision()
+    pipe = AcceptedWorkPipeline(
+        app.state.database.session_factory,
+        settings,
+        PrivateStore(tmp_path / "store"),
+        vision,
+        log=lambda _: None,
+    )
+    await pipe.register({"accepted_works": items}, tmp_path)
+    async with app.state.database.session_factory() as s:
+        exam = await pipe.resolve_exam(s, items[0]["exam"])
+    # 후보 탐색: 출제 소재 후보만 나와 0개를 남겨도 다시 호출하지 않는다 (재분석 연쇄 방지)
+    vision.discovery_all_subject = True
+    assert await pipe.discover(exam.id, "m") == []
+    assert await pipe.discover(exam.id, "m") == []
+    discovery_calls = [c for c in vision.calls if c["images"] > 1]
+    assert len(discovery_calls) == 1
+    vision.calls.clear()
+    assert await pipe.analyze_exam(exam.id, "m") == {"analyzed": 6, "cached": 0, "failed": 0}
+    assert len(vision.calls) == 6
+    assert await pipe.analyze_exam(exam.id, "m") == {"analyzed": 0, "cached": 6, "failed": 0}
+    assert len(vision.calls) == 6
+    rows = await _sql(
+        app,
+        "SELECT accepted_work_id, count(*) FROM accepted_work_features"
+        " WHERE feature_key NOT LIKE 'note.%' GROUP BY 1",
+    )
+    assert len(rows) == 6 and len({r[1] for r in rows}) == 1  # 작품마다 같은 수의 특징 행

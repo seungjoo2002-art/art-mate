@@ -129,3 +129,24 @@ python -X utf8 ../e2e/local_mock_exam_flow.py ../e2e-out/tokens.json ../e2e-out/
 학과별·공동 그룹 → 학년도·전형 자동 선택 → 문제 상세(시연용 안내, 합격작 비노출) → 시작·타이머 → 단계별 다중 업로드·최종 완성작
 선택 → 새로고침 복원 → 임시 저장·이어서 진행 → 제출(점수·수치 없음, 분석 준비 중) → 작품 상세 연결 → 기존 화면 회귀 →
 다른 학생 차단 → 외부 AI 요청 없음. 앱 첫 로딩 영상이 끝날 때까지 기다린 뒤 검사한다.
+
+## 로컬 전체 스택 E2E — v1.5 실기 모의고사 합격작 비교 분석
+
+흐름: 9개 대학(가나다순·시연용 경향·준비 중 대학 안내) → 건국대 → 학년도 → 학과(11개, 준비 중 7) → 수시(정시 준비 중) →
+문제 상세(글로컬 출처) → 시작 → 업로드 → 제출 → 동의 → 합격작 비교 분석 → 결과(세 영역, 수치 없음) → 새로고침 유지 →
+아카이브 연결 → 기존 화면 회귀 → 다른 학생 차단. 스크린샷 `e2e-out/mock/{mobile,desktop}-NN-*.png` (01~12).
+
+```bash
+cd backend
+# 1) 가짜 분석(기본, 호출·비용 없음): E2E DB에 카탈로그 + 가짜 합격작 분석
+ENV_FILE= APP_ENV=test DATABASE_URL=postgresql://postgres@127.0.0.1:55432/artmate_e2e uv run python ../e2e/seed_mock_exam_fake.py
+uv run python ../e2e/local_server.py "$(pwd)" ../e2e-out/tokens.json postgresql://postgres@127.0.0.1:55432/artmate_e2e
+python -X utf8 ../e2e/local_mock_exam_flow.py ../e2e-out/tokens.json ../e2e-out/mock
+
+# 2) 실제 분석 결과로 (개발 DB에 실제 합격작 분석이 있어야 함, 학생 단계도 실제 Gemini — 유료 키·비용 발생)
+export GEMINI_API_KEY=... E2E_REAL_GEMINI=1 MOCK_EXAM_STUDENT_MODEL=gemini-3.1-pro-preview MOCK_EXAM_FEEDBACK_MODEL=gemini-3.6-flash
+uv run python ../e2e/local_server.py "$(pwd)" ../e2e-out/tokens.json postgresql://postgres@127.0.0.1:55432/artmate_dev15
+# 학생 작품 자리: 응시 학년도의 기준에 들어 있지 않은 다른 학년도 합격작 (실제 학생 작품이 아님)
+E2E_STUDENT_IMAGE_2024=".../2025/susi/image 71.png" E2E_STUDENT_IMAGE_2025=".../2024/susi/image 97.png" \
+  python -X utf8 ../e2e/local_mock_exam_flow.py ../e2e-out/tokens.json ../e2e-out/mock
+```

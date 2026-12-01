@@ -212,6 +212,7 @@ class FakeVision:
     feedback_outcomes: list[dict[str, Any]] = field(default_factory=list)
     fail_codes: list[str] = field(default_factory=list)
     rate_limits: list[float] = field(default_factory=list)  # 429의 retry_after (초)
+    discovery_all_subject: bool = False  # 공통 후보가 모두 출제 소재 관련인 경우
     calls: list[dict[str, Any]] = field(default_factory=list)
 
     async def generate(self, *, model, system, prompt, images, schema, temperature=0.2):  # type: ignore[no-untyped-def]
@@ -252,6 +253,18 @@ class FakeVision:
                     }
                 )
             data = {"subject_matter": "과일과 도구", "features": features, "new_features": []}
+        elif schema is p.DISCOVERY_SCHEMA and self.discovery_all_subject:
+            data = {
+                "candidates": [
+                    {
+                        "name": "감귤 소재",
+                        "definition": "감귤류가 나온다",
+                        "category": "OTHER",
+                        "why_common": "출제 소재",
+                        "subject_specific": True,
+                    }
+                ]
+            }
         elif schema is p.DISCOVERY_SCHEMA:
             data = {
                 "candidates": [
