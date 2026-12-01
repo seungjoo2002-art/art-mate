@@ -289,6 +289,38 @@ class Settings(BaseSettings):
     # DEMO(시연용 임시) 대학·실기고사를 학생 목록에 보여 줄지. 실제 데이터가 들어오면 끈다
     mock_exam_show_demo: bool = True
 
+    # --- 실기 모의고사 합격작 비교 분석 (v1.5, Gemini + OpenCV + 자체 통계) ----------------
+    # 분석 버전: 바꾸면 합격작·학생 분석을 다시 만든다 (같은 버전·이미지·모델이면 다시 호출하지
+    # 않음)
+    mock_exam_analysis_version: str = Field(
+        default="v1.5.0", min_length=1, max_length=40, pattern=r"^[A-Za-z0-9._-]+$"
+    )
+    # 역할별 Gemini 모델 ID (모델 비교 실험 후 정함. 빈 값이면 GEMINI_MODEL)
+    mock_exam_accepted_model: str = Field(default="", pattern=r"^[a-z0-9.-]*$")
+    mock_exam_student_model: str = Field(default="", pattern=r"^[a-z0-9.-]*$")
+    mock_exam_feedback_model: str = Field(default="", pattern=r"^[a-z0-9.-]*$")
+    mock_exam_trend_model: str = Field(default="", pattern=r"^[a-z0-9.-]*$")
+    mock_exam_gemini_timeout_seconds: float = Field(default=180.0, gt=0, le=600)
+    mock_exam_max_output_tokens: int = Field(default=12000, ge=1024, le=65536)
+    # 공통 특징 기준 (검증된 합격 기준이 아니라 초기 설정값): 관찰 비율·최소 관찰 작품 수
+    mock_exam_common_min_ratio: float = Field(default=0.6, gt=0, le=1)
+    mock_exam_common_min_works: int = Field(default=3, ge=1, le=100)
+    # 두 학년도 공통 특징: 각 학년도에서 이 비율 이상 (학년도별 표본 수 차이를 같은 비중으로 봄)
+    mock_exam_trend_min_ratio: float = Field(default=0.5, gt=0, le=1)
+    # 외부 AI 누적 추정 비용 상한 (USD). 넘으면 새 호출을 하지 않는다 (mock_exam_ai_calls 합계)
+    mock_exam_budget_usd: float = Field(default=5.0, ge=0, le=1000)
+    # 분석용 이미지 긴 변 (px). 원본은 그대로 두고 분석 사본만 줄인다
+    mock_exam_analysis_max_side: int = Field(default=1600, ge=512, le=4096)
+    # 합격작 원본·분석본 비공개 저장 위치 (로컬 파일 저장소, git 제외)
+    mock_exam_private_dir: str = "data/mock_exam/private/store"
+    # Gemini API 추가 약관은 만 18세 미만이 이용할 가능성이 높은 서비스를 금지한다 → 기본은 성인만.
+    # 법률 검토로 허용 근거가 확인된 경우에만 운영자가 켠다
+    mock_exam_gemini_minors_allowed: bool = False
+    # 학생 작품 합격작 비교 동의서 버전 (Gemini 전송, 다른 AI 동의와 별개)
+    ai_mock_exam_consent_version: str = Field(
+        default="2026-12-mock-v1", min_length=1, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"
+    )
+
     # --- AI 첨삭 학습 데이터셋 (v0.9.8) --------------------------------------
     # AI 학습 활용 동의서 버전 (AI 요약 동의와 별개). 바꾸면 다시 동의해야 학습 데이터에 포함된다
     dataset_consent_version: str = Field(
@@ -525,6 +557,18 @@ class Settings(BaseSettings):
     def ai_terms_blocked(self) -> bool:
         """배포 환경에서 운영자 확인(AI_PROVIDER_TERMS_CONFIRMED) 없이 외부 AI를 켜려 함."""
         return self.is_deployed and not self.ai_provider_terms_confirmed
+
+    def mock_exam_model(self, role: str) -> str:
+        """역할별 모델 (accepted / student / feedback / trend). 비어 있으면 GEMINI_MODEL."""
+        value = getattr(self, f"mock_exam_{role}_model")
+        return value or self.gemini_model
+
+    @property
+    def mock_exam_analysis_active(self) -> bool:
+        """학생 비교 분석을 실제로 쓸 수 있음: 플래그 + Gemini 키 + 배포 환경이면 약관 확인."""
+        return (
+            self.mock_exam_analysis_enabled and self.gemini_configured and not self.ai_terms_blocked
+        )
 
     @property
     def ai_summary_active(self) -> bool:

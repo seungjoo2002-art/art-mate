@@ -20,6 +20,7 @@ from __future__ import annotations
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass
+from datetime import timedelta
 
 from sqlalchemy import Select, func, select, true
 from sqlalchemy.exc import IntegrityError
@@ -27,16 +28,30 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import timezone as clock
 from app.core.config import Settings
-from app.core.exceptions import ConflictError, ErrorCode, NotFoundError
-from app.integrations.supabase.storage import StorageClient
+from app.core.exceptions import (
+    ConflictError,
+    ErrorCode,
+    NotFoundError,
+    StorageNotConfiguredError,
+    StorageUnavailableError,
+    UnprocessableError,
+)
+from app.integrations.supabase.storage import StorageClient, StorageError
+from app.models.ai_feedback import AiProcessingConsent, AiProcessingJob
 from app.models.artwork import Artwork, ArtworkPhoto, ArtworkStageDef
 from app.models.enums import (
     ADMISSION_TRACK_LABELS,
     PRACTICAL_TYPE_LABELS,
     AcceptedWorkStatus,
+    AdmissionTrack,
+    AiConsentPurpose,
+    AiJobStatus,
+    AiJobType,
+    AnalysisRunStatus,
     ArtworkStage,
     ArtworkWorkCategory,
     CatalogDataStatus,
+    DepartmentMappingStatus,
     MockExamAttemptStatus,
     MockExamUnitKind,
     PhotoStatus,
@@ -50,8 +65,10 @@ from app.models.mock_exam import (
     ExamCommonFeature,
     ExamUnit,
     ExamUnitDepartment,
+    MockExamAiCall,
     MockExamAttempt,
     MockExamFeedback,
+    MockExamInternalAnalysis,
     PracticalExam,
     PracticalExamMaterial,
     TrendSummary,
@@ -60,24 +77,35 @@ from app.models.mock_exam import (
 from app.models.profile import Profile
 from app.schemas.artworks import ArtworkCreate, StageSpecIn, TimerEventCreate
 from app.schemas.mock_exams import (
+    AdminAcceptedWork,
+    AdminAiUsage,
+    AdminAnalysisOverview,
     AdminCommonFeature,
+    AdminExamAnalysis,
     AdminExamInternal,
+    ArtworkMockExam,
     AttemptDetail,
     AttemptSummary,
     ComparisonState,
+    DepartmentChoice,
     FeedbackText,
     MaterialImage,
     MockExamUnitRead,
+    Offering,
     PracticalExamCard,
     PracticalExamDetail,
+    SelectedDepartment,
     TrendText,
     UnitBrief,
     UniversityBrief,
     UniversityCard,
     UniversityDetail,
+    UniversitySelection,
 )
+from app.services import ai_consent_policy as consent_policy
 from app.services.artwork_timer import ArtworkTimerService
 from app.services.artworks import ArtworkService
+from app.services.mock_exam_analysis import analysis_version, reference_ready
 
 # 모의고사 작품의 제작 단계: 스케치·중간은 선택, 완성(마지막 단계 = 예전 FINAL)은 제출에 필수
 ATTEMPT_STAGES = ("스케치", "중간", "완성")
@@ -96,7 +124,20 @@ def _brief(u: University) -> UniversityBrief:
 
 
 def _trend(t: TrendSummary | None) -> TrendText | None:
-    return TrendText(tags=list(t.tags or []), summary=t.summary) if t else None
+    if t is None:
+        return None
+    return TrendText(
+        tags=list(t.tags or []),
+        summary=t.summary,
+        is_demo=t.data_status == CatalogDataStatus.DEMO,
+        basis=t.basis_note,
+    )
+
+
+def _covers(link: ExamUnitDepartment, year: int) -> bool:
+    return (link.first_year is None or link.first_year <= year) and (
+        link.last_year is None or link.last_year >= year
+    )
 
 
 def _like_escape(q: str) -> str:
@@ -155,6 +196,7 @@ class MockExamService:
                 .where(
                     TrendSummary.university_id.in_(university_ids),
                     TrendSummary.status == PublicationStatus.PUBLISHED,
+                    self._visible(TrendSummary.data_status),
                 )
                 .order_by(TrendSummary.published_at.desc().nullslast(), TrendSummary.created_at)
             )
@@ -345,6 +387,7 @@ class MockExamService:
             time_limit_minutes=e.time_limit_minutes,
             has_accepted_works=has_accepted,
             data_status=e.data_status,
+            student_notice=e.student_notice,
         )
 
     async def list_unit_exams(self, unit_id: uuid.UUID) -> list[PracticalExamCard]:
@@ -391,7 +434,32 @@ class MockExamService:
             raise NotFoundError("Practical exam not found")
         return _ExamRow(*row)
 
-    async def _exam_detail(self, r: _ExamRow) -> PracticalExamDetail:
+    async def _department_link(
+        self, exam: PracticalExam, department_id: uuid.UUID
+    ) -> tuple[Department, ExamUnitDepartment]:
+        """그 학년도에 이 실기고사의 실기 단위와 연결된 학과인지 확인."""
+        rows = (
+            await self.session.execute(
+                select(Department, ExamUnitDepartment)
+                .join(ExamUnitDepartment, ExamUnitDepartment.department_id == Department.id)
+                .where(
+                    Department.id == department_id,
+                    Department.is_active,
+                    ExamUnitDepartment.unit_id == exam.unit_id,
+                )
+            )
+        ).all()
+        for dept, link in rows:
+            if _covers(link, exam.admission_year):
+                return dept, link
+        raise UnprocessableError(
+            "The department is not linked to this exam for that year",
+            code=ErrorCode.MOCK_EXAM_DEPARTMENT_INVALID,
+        )
+
+    async def _exam_detail(
+        self, r: _ExamRow, department_id: uuid.UUID | None = None
+    ) -> PracticalExamDetail:
         materials = (
             await self.session.execute(
                 select(PracticalExamMaterial)
@@ -421,10 +489,128 @@ class MockExamService:
             source_note=r.exam.source_note
             if r.exam.data_status == CatalogDataStatus.VERIFIED
             else None,
+            department=await self._selected(r.exam, department_id),
         )
 
-    async def get_exam(self, exam_id: uuid.UUID) -> PracticalExamDetail:
-        return await self._exam_detail(await self._exam_row(exam_id))
+    async def _selected(
+        self, exam: PracticalExam, department_id: uuid.UUID | None
+    ) -> SelectedDepartment | None:
+        if department_id is None:
+            return None
+        dept, link = await self._department_link(exam, department_id)
+        return SelectedDepartment(
+            id=dept.id,
+            name=dept.name,
+            demo_mapping=link.mapping_status == DepartmentMappingStatus.DEMO,
+        )
+
+    async def get_exam(
+        self, exam_id: uuid.UUID, department_id: uuid.UUID | None = None
+    ) -> PracticalExamDetail:
+        return await self._exam_detail(await self._exam_row(exam_id), department_id)
+
+    # ------------------------------------------------------------------ 선택 순서 (v1.5)
+
+    async def get_selection(self, university_id: uuid.UUID) -> UniversitySelection:
+        """대학 → 학년도 → 학과 → 수시·정시 → 실기 문제. 학과는 각각 독립 선택지이고, 여러 학과가
+        같은 실기고사를 공유하면 같은 실기고사 ID로 연결한다 (학년도별 매핑)."""
+        u = await self._university(university_id)
+        units = (await self._units([u.id])).get(u.id, [])
+        unit_ids = [x.id for x in units]
+        counts = await self._exam_counts(unit_ids)
+        trends = await self._published_trends([u.id])
+        card = self._card(u, units, counts, trends)
+        exams: list[PracticalExam] = []
+        links: list[ExamUnitDepartment] = []
+        if unit_ids:
+            exams = list(
+                (
+                    await self.session.execute(
+                        select(PracticalExam)
+                        .where(
+                            PracticalExam.unit_id.in_(unit_ids),
+                            PracticalExam.is_active,
+                            self._visible(PracticalExam.data_status),
+                        )
+                        .order_by(PracticalExam.sort_order, PracticalExam.title)
+                    )
+                ).scalars()
+            )
+            links = list(
+                (
+                    await self.session.execute(
+                        select(ExamUnitDepartment).where(ExamUnitDepartment.unit_id.in_(unit_ids))
+                    )
+                ).scalars()
+            )
+        accepted = await self._has_accepted([e.id for e in exams])
+        cards = {e.id: self._exam_card(e, e.id in accepted) for e in exams}
+        departments = list(
+            (
+                await self.session.execute(
+                    select(Department)
+                    .where(
+                        Department.university_id == u.id,
+                        Department.is_active,
+                        self._visible(Department.data_status),
+                    )
+                    .order_by(Department.sort_order, Department.name)
+                )
+            ).scalars()
+        )
+        unified = card.selection == "UNIFIED"
+        offerings: dict[tuple[uuid.UUID | None, int, AdmissionTrack], Offering] = {}
+        for e in exams:
+            if unified:
+                targets: list[tuple[uuid.UUID | None, bool]] = [(None, False)]
+            else:
+                targets = [
+                    (link.department_id, link.mapping_status == DepartmentMappingStatus.DEMO)
+                    for link in links
+                    if link.unit_id == e.unit_id and _covers(link, e.admission_year)
+                ]
+            for dept_id, demo in targets:
+                key = (dept_id, e.admission_year, e.track)
+                off = offerings.get(key)
+                if off is None:
+                    off = offerings[key] = Offering(
+                        department_id=dept_id,
+                        admission_year=e.admission_year,
+                        track=e.track,
+                        track_label=ADMISSION_TRACK_LABELS[e.track],
+                        demo_mapping=demo,
+                        exams=[],
+                    )
+                off.exams.append(cards[e.id])
+        dept_years: dict[uuid.UUID, set[int]] = defaultdict(set)
+        dept_unit: dict[uuid.UUID, uuid.UUID] = {}
+        for o in offerings.values():
+            if o.department_id is not None:
+                dept_years[o.department_id].add(o.admission_year)
+                dept_unit.setdefault(o.department_id, o.exams[0].unit_id)
+
+        def dept_trend(d: Department) -> TrendText | None:
+            own = trends.get((u.id, None, d.id))
+            if own is None and d.id in dept_unit:
+                own = trends.get((u.id, dept_unit[d.id], None))
+            return _trend(own)
+
+        choices = [
+            DepartmentChoice(
+                id=d.id,
+                name=d.name,
+                trend=dept_trend(d),
+                years=sorted(dept_years.get(d.id, set()), reverse=True),
+            )
+            for d in departments
+        ]
+        return UniversitySelection(
+            university=card,
+            years=sorted({e.admission_year for e in exams}, reverse=True),
+            tracks=[AdmissionTrack.EARLY, AdmissionTrack.REGULAR],
+            departments=[] if unified else choices,
+            offerings=sorted(offerings.values(), key=lambda o: (-o.admission_year, o.track.value)),
+        )
 
     # ------------------------------------------------------------------ 응시
 
@@ -471,6 +657,7 @@ class MockExamService:
             artwork_id=a.artwork_id,
             university=_brief(r.university),
             unit_name=r.unit.name,
+            department_name=a.department_name,
             exam_id=r.exam.id,
             exam_title=r.exam.title,
             admission_year=r.exam.admission_year,
@@ -489,37 +676,241 @@ class MockExamService:
         r = await self._attempt_row(attempt)
         artwork = await self._artworks().owned(owner, attempt.artwork_id)
         timer = await ArtworkTimerService(self.session, self.settings).read(artwork)
+        comparison, fb = await self._comparison(owner, attempt, r)
         feedback = None
-        if attempt.status == MockExamAttemptStatus.SUBMITTED:
-            fb = (
-                await self.session.execute(
-                    select(MockExamFeedback)
-                    .where(
-                        MockExamFeedback.attempt_id == attempt.id,
-                        MockExamFeedback.status == PublicationStatus.PUBLISHED,
-                    )
-                    .order_by(MockExamFeedback.published_at.desc().nullslast())
-                    .limit(1)
-                )
-            ).scalar_one_or_none()
-            if fb is not None and self.settings.mock_exam_analysis_enabled:
-                feedback = FeedbackText(
-                    common_traits=fb.common_traits,
-                    similarities=fb.similarities,
-                    differences=fb.differences,
-                    suggestions=fb.suggestions,
-                )
+        if fb is not None:
+            feedback = FeedbackText(
+                common_traits=fb.common_traits,
+                similarities=fb.similarities,
+                differences=fb.differences,
+                suggestions=fb.suggestions,
+                basis=self._basis(r),
+            )
         return AttemptDetail(
             **self._summary(attempt, r).model_dump(),
             exam=await self._exam_detail(r),
             timer=timer,
-            comparison=self.comparison_state(),
+            comparison=comparison,
             feedback=feedback,
         )
 
-    def comparison_state(self) -> ComparisonState:
-        # 1단계: 분석 구현 없음 → 설정과 무관하게 준비 중
-        return ComparisonState(enabled=False, status="PREPARING")
+    @staticmethod
+    def _basis(r: _ExamRow) -> str:
+        track = ADMISSION_TRACK_LABELS[r.exam.track]
+        base = f"같은 실기고사({r.exam.admission_year}학년도 {track})의 합격작과 비교했어요."
+        if r.exam.source_campus:
+            base += f" 합격작 출처: {r.university.name} {r.exam.source_campus} (기능 시연용 연결)."
+        return base
+
+    async def _current_feedback(self, attempt: MockExamAttempt) -> MockExamFeedback | None:
+        """현재 최종 완성작에 대한 공개 피드백 (사진이 바뀌었으면 None)."""
+        if attempt.final_photo_id is None:
+            return None
+        return (
+            await self.session.execute(
+                select(MockExamFeedback)
+                .where(
+                    MockExamFeedback.attempt_id == attempt.id,
+                    MockExamFeedback.status == PublicationStatus.PUBLISHED,
+                    MockExamFeedback.photo_id == attempt.final_photo_id,
+                )
+                .order_by(MockExamFeedback.published_at.desc().nullslast())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+
+    async def _consent_state(self, user_id: uuid.UUID) -> consent_policy.ConsentState:
+        purpose = AiConsentPurpose.MOCK_EXAM_COMPARISON
+        consent = (
+            await self.session.execute(
+                select(AiProcessingConsent).where(
+                    AiProcessingConsent.user_id == user_id,
+                    AiProcessingConsent.provider
+                    == consent_policy.provider_for(self.settings, purpose),
+                    AiProcessingConsent.purpose == purpose,
+                    AiProcessingConsent.revoked_at.is_(None),
+                )
+            )
+        ).scalar_one_or_none()
+        return consent_policy.evaluate(consent, self.settings, purpose)
+
+    def _dedupe_key(self, attempt: MockExamAttempt) -> str:
+        return f"mock:{attempt.id}:{attempt.final_photo_id}:{analysis_version(self.settings)}"[:100]
+
+    async def _latest_job(self, attempt: MockExamAttempt) -> AiProcessingJob | None:
+        return (
+            await self.session.execute(
+                select(AiProcessingJob)
+                .where(
+                    AiProcessingJob.job_type == AiJobType.MOCK_EXAM_ANALYZE,
+                    AiProcessingJob.dedupe_key == self._dedupe_key(attempt),
+                )
+                .order_by(AiProcessingJob.created_at.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+
+    async def _comparison(
+        self, owner: Profile, attempt: MockExamAttempt, r: _ExamRow
+    ) -> tuple[ComparisonState, MockExamFeedback | None]:
+        """비교 분석 상태 + (있으면) 현재 사진의 공개 피드백."""
+        if not self.settings.mock_exam_analysis_active:
+            return ComparisonState(enabled=False, status="PREPARING"), None
+        if not await reference_ready(
+            self.session, attempt.exam_id, analysis_version(self.settings)
+        ):
+            return ComparisonState(enabled=False, status="UNAVAILABLE"), None
+        if attempt.status != MockExamAttemptStatus.SUBMITTED:
+            return ComparisonState(enabled=True, status="NOT_SUBMITTED"), None
+        if not await self._final_photo_active(attempt):
+            # 제출한 완성작 사진을 지우거나 교체함 → 예전 피드백을 새 사진 결과처럼 보여 주지 않는다
+            return (
+                ComparisonState(enabled=True, status="STALE", reason="FINAL_PHOTO_CHANGED"),
+                None,
+            )
+        fb = await self._current_feedback(attempt)
+        if fb is not None:
+            return ComparisonState(enabled=True, status="READY"), fb
+        job = await self._latest_job(attempt)
+        if job is not None and job.status == AiJobStatus.QUEUED:
+            return ComparisonState(enabled=True, status="QUEUED"), None
+        if job is not None and job.status == AiJobStatus.RUNNING:
+            return ComparisonState(enabled=True, status="RUNNING"), None
+        consent = await self._consent_state(owner.id)
+        if not consent.is_valid:
+            return (
+                ComparisonState(enabled=True, status="CONSENT_REQUIRED", reason=consent.reason),
+                None,
+            )
+        if job is not None and job.status in (AiJobStatus.FAILED, AiJobStatus.CANCELLED):
+            return (
+                ComparisonState(
+                    enabled=True, status="FAILED", reason=job.last_error_code, can_request=True
+                ),
+                None,
+            )
+        earlier = await self.session.scalar(
+            select(func.count())
+            .select_from(MockExamFeedback)
+            .where(MockExamFeedback.attempt_id == attempt.id)
+        )
+        status = "STALE" if earlier else "NOT_REQUESTED"
+        return ComparisonState(enabled=True, status=status, can_request=True), None
+
+    async def request_analysis(
+        self, owner: Profile, attempt_id: uuid.UUID, token: str
+    ) -> ComparisonState:
+        """합격작 비교 분석 요청.
+
+        같은 사진·버전으로 진행 중이거나 결과가 있으면 새로 만들지 않는다."""
+        attempt = await self._attempt(owner, attempt_id)
+        r = await self._attempt_row(attempt)
+        state, _ = await self._comparison(owner, attempt, r)
+        if state.status in ("PREPARING", "UNAVAILABLE"):
+            raise ConflictError(
+                "Accepted-work comparison is not available for this exam",
+                code=ErrorCode.MOCK_EXAM_ANALYSIS_UNAVAILABLE,
+            )
+        if state.status == "NOT_SUBMITTED":
+            raise ConflictError(
+                "Submit the final work first", code=ErrorCode.MOCK_EXAM_NOT_SUBMITTED
+            )
+        if state.status == "CONSENT_REQUIRED":
+            raise ConflictError("AI consent required", code=ErrorCode.AI_CONSENT_REQUIRED)
+        if not state.can_request:
+            return state  # READY·QUEUED·RUNNING → 그대로 (중복 호출 없음)
+        photo = await self._final_photo_any(attempt)
+        if self.storage is None:
+            raise StorageNotConfiguredError()
+        try:
+            urls = await self.storage.create_signed_urls(
+                [photo.storage_path],
+                access_token=token,
+                expires_in=self.settings.image_edit_source_url_seconds,
+            )
+        except StorageError:
+            raise StorageUnavailableError() from None
+        if photo.storage_path not in urls:
+            raise StorageUnavailableError()
+        now = clock.utc_now()
+        self.session.add(
+            AiProcessingJob(
+                id=uuid.uuid4(),
+                job_type=AiJobType.MOCK_EXAM_ANALYZE,
+                status=AiJobStatus.QUEUED,
+                artwork_id=attempt.artwork_id,
+                owner_id=owner.id,
+                requested_by=owner.id,
+                dedupe_key=self._dedupe_key(attempt),
+                attempts=0,
+                max_attempts=2,
+                run_after=now,
+                source_url=urls[photo.storage_path],
+                source_url_expires_at=now
+                + timedelta(seconds=self.settings.image_edit_source_url_seconds),
+                params={
+                    "attempt_id": str(attempt.id),
+                    "photo_id": str(photo.id),
+                    "photo_sha256": photo.sha256,
+                },
+            )
+        )
+        try:
+            await self.session.commit()
+        except IntegrityError:
+            await self.session.rollback()  # 동시에 두 번 누름 → 먼저 만든 작업을 쓴다
+        attempt = await self._attempt(owner, attempt_id)
+        state, _ = await self._comparison(owner, attempt, r)
+        return state
+
+    async def _final_photo_active(self, attempt: MockExamAttempt) -> bool:
+        found = await self.session.scalar(
+            select(func.count())
+            .select_from(ArtworkPhoto)
+            .where(
+                ArtworkPhoto.id == attempt.final_photo_id,
+                ArtworkPhoto.artwork_id == attempt.artwork_id,
+                ArtworkPhoto.status == PhotoStatus.ACTIVE,
+            )
+        )
+        return bool(found)
+
+    async def _final_photo_any(self, attempt: MockExamAttempt) -> ArtworkPhoto:
+        photo = (
+            await self.session.execute(
+                select(ArtworkPhoto).where(
+                    ArtworkPhoto.id == attempt.final_photo_id,
+                    ArtworkPhoto.artwork_id == attempt.artwork_id,
+                    ArtworkPhoto.status == PhotoStatus.ACTIVE,
+                )
+            )
+        ).scalar_one_or_none()
+        if photo is None or not photo.sha256:
+            raise ConflictError(
+                "The submitted final photo is no longer available",
+                code=ErrorCode.MOCK_EXAM_FINAL_PHOTO_INVALID,
+            )
+        return photo
+
+    async def for_artwork(self, owner: Profile, artwork_id: uuid.UUID) -> ArtworkMockExam:
+        """아카이브 작품 → 연결된 응시 (모의고사 작품이 아니면 404)."""
+        attempt = (
+            await self.session.execute(
+                select(MockExamAttempt)
+                .join(Artwork, Artwork.id == MockExamAttempt.artwork_id)
+                .where(
+                    MockExamAttempt.artwork_id == artwork_id,
+                    MockExamAttempt.owner_id == owner.id,
+                    MockExamAttempt.status != MockExamAttemptStatus.ABANDONED,
+                    Artwork.deleted_at.is_(None),
+                )
+            )
+        ).scalar_one_or_none()
+        if attempt is None:
+            raise NotFoundError("Mock exam attempt not found")
+        r = await self._attempt_row(attempt)
+        comparison, _ = await self._comparison(owner, attempt, r)
+        return ArtworkMockExam(attempt=self._summary(attempt, r), comparison=comparison)
 
     async def _abandon_orphans(self, owner: Profile, exam_id: uuid.UUID) -> None:
         """작품을 아카이브에서 지운 진행 중 응시는 포기 처리 (새로 시작할 수 있게)."""
@@ -556,9 +947,17 @@ class MockExamService:
             )
         ).scalar_one_or_none()
 
-    async def start(self, owner: Profile, exam_id: uuid.UUID) -> tuple[AttemptDetail, bool]:
-        """응시 시작. 같은 실기고사의 진행 중 응시가 있으면 그것을 돌려준다 (created=False)."""
+    async def start(
+        self, owner: Profile, exam_id: uuid.UUID, department_id: uuid.UUID | None = None
+    ) -> tuple[AttemptDetail, bool]:
+        """응시 시작. 같은 실기고사의 진행 중 응시가 있으면 그것을 돌려준다 (created=False).
+
+        v1.5: 학과를 고르면 그 학년도에 이 실기고사와 연결된 학과인지 확인하고 이름을 기록한다
+        (여러 학과가 같은 실기고사를 공유해도 학생 화면에는 고른 학과가 보인다)."""
         r = await self._exam_row(exam_id)
+        department = (
+            (await self._department_link(r.exam, department_id))[0] if department_id else None
+        )
         existing = await self._in_progress(owner, exam_id)
         if existing is not None:
             return await self._detail(owner, existing), False
@@ -566,7 +965,9 @@ class MockExamService:
 
         e = r.exam
         title = " ".join(
-            [r.university.name, f"{e.admission_year}학년도", ADMISSION_TRACK_LABELS[e.track]]
+            [r.university.name]
+            + ([department.name] if department else [])
+            + [f"{e.admission_year}학년도", ADMISSION_TRACK_LABELS[e.track]]
         )
         title = f"{title} 실기 모의고사 · {e.title}"[:200]
         data = ArtworkCreate(
@@ -592,6 +993,8 @@ class MockExamService:
                 started_at=now,
                 time_limit_minutes=e.time_limit_minutes,
                 over_time_limit=False,
+                department_id=department.id if department else None,
+                department_name=department.name if department else None,
             )
             self.session.add(attempt)
             await self.session.flush()
@@ -752,4 +1155,121 @@ class MockExamService:
                 for f in features
             ],
             analysis_enabled=self.settings.mock_exam_analysis_enabled,
+            works=[
+                AdminAcceptedWork(
+                    id=w.id,
+                    original_filename=w.original_filename,
+                    status=w.status.value,
+                    exclusion_reason=w.exclusion_reason,
+                    rights_status=w.rights_status.value,
+                    analysis_status=w.analysis_status.value,
+                    analysis_version=w.analysis_version,
+                    analysis_error=w.analysis_error,
+                    source=w.source,
+                    source_campus=w.source_campus,
+                    quality=w.quality,
+                )
+                for w in (
+                    await self.session.execute(
+                        select(AcceptedWork)
+                        .where(AcceptedWork.exam_id == exam_id)
+                        .order_by(AcceptedWork.original_filename)
+                    )
+                ).scalars()
+            ],
+        )
+
+    async def admin_analysis_overview(self) -> AdminAnalysisOverview:
+        version = analysis_version(self.settings)
+        rows = (
+            await self.session.execute(
+                select(PracticalExam, ExamUnit, University)
+                .join(ExamUnit, ExamUnit.id == PracticalExam.unit_id)
+                .join(University, University.id == ExamUnit.university_id)
+                .where(PracticalExam.id.in_(select(AcceptedWork.exam_id).distinct()))
+                .order_by(University.name, PracticalExam.admission_year)
+            )
+        ).all()
+        exams = []
+        for e, unit, uni in rows:
+            counts = dict(
+                (
+                    await self.session.execute(
+                        select(AcceptedWork.analysis_status, func.count())
+                        .where(
+                            AcceptedWork.exam_id == e.id,
+                            AcceptedWork.status == AcceptedWorkStatus.ACTIVE,
+                        )
+                        .group_by(AcceptedWork.analysis_status)
+                    )
+                ).all()
+            )
+            by_status = dict(
+                (
+                    await self.session.execute(
+                        select(AcceptedWork.status, func.count())
+                        .where(AcceptedWork.exam_id == e.id)
+                        .group_by(AcceptedWork.status)
+                    )
+                ).all()
+            )
+            exams.append(
+                AdminExamAnalysis(
+                    exam_id=e.id,
+                    university=uni.name,
+                    unit_name=unit.name,
+                    admission_year=e.admission_year,
+                    track=e.track,
+                    works_by_status={k.value: v for k, v in by_status.items()},
+                    analyzed=counts.get(AnalysisRunStatus.SUCCEEDED, 0),
+                    failed=counts.get(AnalysisRunStatus.FAILED, 0),
+                    reference_ready=await reference_ready(self.session, e.id, version),
+                )
+            )
+        student = dict(
+            (
+                await self.session.execute(
+                    select(MockExamInternalAnalysis.status, func.count()).group_by(
+                        MockExamInternalAnalysis.status
+                    )
+                )
+            ).all()
+        )
+        usage_rows = (
+            await self.session.execute(
+                select(
+                    MockExamAiCall.purpose,
+                    MockExamAiCall.model,
+                    func.count(),
+                    func.count().filter(MockExamAiCall.status != "OK"),
+                    func.coalesce(func.sum(MockExamAiCall.input_tokens), 0),
+                    func.coalesce(func.sum(MockExamAiCall.output_tokens), 0),
+                    func.coalesce(func.sum(MockExamAiCall.estimated_cost_usd), 0),
+                    func.coalesce(func.avg(MockExamAiCall.latency_ms), 0),
+                )
+                .group_by(MockExamAiCall.purpose, MockExamAiCall.model)
+                .order_by(MockExamAiCall.purpose, MockExamAiCall.model)
+            )
+        ).all()
+        usage = [
+            AdminAiUsage(
+                purpose=p.value,
+                model=m,
+                calls=n,
+                errors=err,
+                input_tokens=int(i),
+                output_tokens=int(o),
+                estimated_cost_usd=float(c),
+                avg_latency_ms=int(lat),
+            )
+            for p, m, n, err, i, o, c, lat in usage_rows
+        ]
+        return AdminAnalysisOverview(
+            analysis_version=version,
+            analysis_active=self.settings.mock_exam_analysis_active,
+            budget_usd=self.settings.mock_exam_budget_usd,
+            spent_estimated_usd=round(sum(u.estimated_cost_usd for u in usage), 6),
+            exams=exams,
+            student_analyses={k.value: v for k, v in student.items()},
+            usage=usage,
         )

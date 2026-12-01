@@ -78,7 +78,12 @@ def write_github_output(path: str, outputs: dict[str, int]) -> None:
 
 
 def supported_job_types(
-    settings: Settings, *, has_stt: bool, has_llm: bool, has_image: bool = False
+    settings: Settings,
+    *,
+    has_stt: bool,
+    has_llm: bool,
+    has_image: bool = False,
+    has_mock_exam: bool = False,
 ) -> frozenset[AiJobType]:
     """이 Worker가 끝까지 처리할 수 있는 작업 종류."""
     types: set[AiJobType] = set()
@@ -91,7 +96,19 @@ def supported_job_types(
     if has_image:
         # v1.3 AI 수정본: 요약 제공자와 무관하게 OpenAI 이미지 수정 (IMAGE_EDIT_ENABLED + 키)
         types.add(AiJobType.IMAGE_REVISE)
+    if has_mock_exam:
+        # v1.5 실기 모의고사 합격작 비교 (MOCK_EXAM_ANALYSIS_ENABLED + GEMINI_API_KEY)
+        types.add(AiJobType.MOCK_EXAM_ANALYZE)
     return frozenset(types)
+
+
+def build_mock_exam_vision(settings: Settings):  # type: ignore[no-untyped-def]
+    """합격작 비교 분석이 켜져 있고 Gemini 키가 있으면 멀티모달 클라이언트."""
+    if not settings.mock_exam_analysis_active:
+        return None
+    from app.mock_exam_analysis.gemini_vision import GeminiVisionClient
+
+    return GeminiVisionClient(settings)
 
 
 async def main(argv: list[str] | None = None) -> None:
@@ -116,12 +133,14 @@ async def main(argv: list[str] | None = None) -> None:
     stt = build_stt(settings)
     llm = build_llm(settings)
     image_editor = build_image_editor(settings)
+    mock_vision = build_mock_exam_vision(settings)
     job_types = (
         supported_job_types(
             settings,
             has_stt=stt is not None,
             has_llm=llm is not None,
             has_image=image_editor is not None,
+            has_mock_exam=mock_vision is not None,
         )
         if args.once
         else None
@@ -145,6 +164,7 @@ async def main(argv: list[str] | None = None) -> None:
         job_types=job_types,
         image_editor=image_editor,
         uploader=HttpSignedUploader(timeout=settings.storage_timeout_seconds * 6),
+        mock_exam_vision=mock_vision,
     )
     try:
         if args.once:

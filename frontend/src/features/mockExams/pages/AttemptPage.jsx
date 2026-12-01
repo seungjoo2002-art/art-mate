@@ -179,7 +179,7 @@ function Attempt({ attempt, artwork, offset, reload }) {
             <span className={styles.uniText}>
               <span className={styles.uniName}>{universityName(attempt.university)}</span>
               <span className={styles.uniSub}>
-                {attempt.unit_name} · {examYearTrack(attempt)}
+                {attempt.department_name ?? attempt.unit_name} · {examYearTrack(attempt)}
               </span>
             </span>
           </span>

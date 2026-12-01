@@ -9,8 +9,11 @@ import { getAiConsent } from '../aiApi'
 import AiConsentForm from '../components/AiConsentForm'
 import styles from './FeedbackRecordPage.module.css'
 
-const PURPOSES = ['FEEDBACK_SUMMARY', 'GROWTH_COACHING', 'VISUAL_CRITIQUE']
-const TITLES = { VISUAL_CRITIQUE: '외부 AI 이미지 처리 동의' }
+const PURPOSES = ['FEEDBACK_SUMMARY', 'GROWTH_COACHING', 'VISUAL_CRITIQUE', 'MOCK_EXAM_COMPARISON']
+const TITLES = {
+  VISUAL_CRITIQUE: '외부 AI 이미지 처리 동의',
+  MOCK_EXAM_COMPARISON: '합격작 비교 분석 동의',
+}
 
 /** AI 전송 동의 (?purpose=GROWTH_COACHING). 동의하면 들어온 화면(state.from)으로 돌아감 */
 export default function AiConsentPage() {

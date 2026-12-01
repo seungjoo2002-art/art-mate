@@ -29,6 +29,8 @@ from app.models.artwork import MAX_WORK_MINUTES
 from app.models.enums import (
     AdmissionTrack,
     CatalogDataStatus,
+    DepartmentMappingStatus,
+    ExamDataPurpose,
     MockExamUnitKind,
     PracticalType,
     PublicationStatus,
@@ -51,6 +53,8 @@ UNIVERSITY_LEN = {
 }
 UNIT_LEN = {"name": 100, "description": 500}
 EXAM_LEN = {
+    "source_campus": 50,
+    "student_notice": 300,
     "title": 200,
     "topic": 200,
     "materials_text": 500,
@@ -139,6 +143,10 @@ def _trend(report: Report, where: str, trend: Any) -> None:
         if DIGIT.search(text):
             report.error(where, f"경향 문구에 숫자가 있음 (학생에게는 글로만): {text[:40]!r}")
     _enum(report, f"{where}.status", trend.get("status", "DRAFT"), PublicationStatus)
+    if "data_status" in trend:
+        _enum(report, f"{where}.data_status", trend["data_status"], CatalogDataStatus)
+    if len(str(trend.get("basis_note") or "")) > 200:
+        report.error(where, "basis_note 최대 200자")
 
 
 def validate_catalog(doc: Any, report: Report | None = None, name: str = "catalog") -> Report:
@@ -177,6 +185,20 @@ def validate_catalog(doc: Any, report: Report | None = None, name: str = "catalo
         kinds = [x.get("kind") for x in units if isinstance(x, dict) and x.get("is_active", True)]
         if MockExamUnitKind.UNIFIED in kinds and len(kinds) > 1:
             report.error(where, "UNIFIED(통합 실기) 단위가 있으면 활성 단위는 그것 하나여야 함")
+        names: set[str] = set()
+        for di, d in enumerate(u.get("departments", [])):
+            d = {"name": d} if isinstance(d, str) else d
+            dw = f"{where}.departments[{di}]"
+            if (
+                not isinstance(d, dict)
+                or not isinstance(d.get("name"), str)
+                or not d["name"].strip()
+            ):
+                report.error(dw, "학과는 문자열 또는 {'name': ...}")
+            elif d["name"] in names:
+                report.error(dw, f"학과 {d['name']!r}가 두 번 나옴")
+            else:
+                names.add(d["name"])
         unit_names: set[str] = set()
         for xi, x in enumerate(units):
             _unit(report, f"{where}.units[{xi}]", x, unit_names)
@@ -213,6 +235,10 @@ def _unit(report: Report, where: str, x: Any, names: set[str]) -> None:
         if (d["name"], d.get("first_year")) in dept_keys:
             report.error(dw, f"같은 단위에 학과 {d['name']!r}가 두 번 나옴")
         dept_keys.add((d["name"], d.get("first_year")))
+        if "mapping_status" in d:
+            _enum(report, f"{dw}.mapping_status", d["mapping_status"], DepartmentMappingStatus)
+        if d.get("mapping_status") in ("DEMO", "SOURCE_DATA") and not d.get("mapping_note"):
+            report.error(dw, "mapping_status가 DEMO·SOURCE_DATA면 mapping_note(근거·사유) 필요")
         _year(report, f"{dw}.first_year", d.get("first_year"), nullable=True)
         _year(report, f"{dw}.last_year", d.get("last_year"), nullable=True)
         first, last = d.get("first_year"), d.get("last_year")
@@ -238,6 +264,10 @@ def _exam(report: Report, where: str, e: Any, keys: set[tuple[Any, ...]]) -> Non
         _enum(report, f"{where}.practical_type", e["practical_type"], PracticalType, nullable=True)
     if "data_status" in e:
         _enum(report, f"{where}.data_status", e["data_status"], CatalogDataStatus)
+    if "data_purpose" in e:
+        _enum(report, f"{where}.data_purpose", e["data_purpose"], ExamDataPurpose)
+    if e.get("data_purpose") == ExamDataPurpose.DEMO_SHOWCASE and not e.get("student_notice"):
+        report.error(where, "DEMO_SHOWCASE면 student_notice(화면 출처 안내) 필요")
     if e.get("data_status") == CatalogDataStatus.VERIFIED and not e.get("source_note"):
         report.error(where, "VERIFIED이면 source_note(출처)가 필요함")
     _lengths(report, where, e, EXAM_LEN)

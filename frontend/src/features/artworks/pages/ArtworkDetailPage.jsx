@@ -19,6 +19,7 @@ import {
   reopenArtwork,
   uploadStagePhoto,
 } from '../api'
+import ArtworkMockExamCard from '../../mockExams/components/ArtworkMockExamCard'
 import PhotoViewer from '../components/PhotoViewer'
 import ReferenceCompare from '../components/ReferenceCompare'
 import refStyles from '../components/ReferenceGrid.module.css'
@@ -222,21 +223,25 @@ export default function ArtworkDetailPage({ renderTimeline }) {
           )}
           <PaintSplash />
         </MascotCheer>
-        {/* 실기시험 작품: 진행 중이면 이어서 하기, 끝났으면(STOP으로 actual_minutes 저장) 결과 보기 */}
-        {artwork.work_category === 'MOCK_EXAM' &&
-          (artwork.actual_minutes ? (
-            <Button
-              variant="soft"
-              size="compact"
-              onClick={() => navigate(`/artworks/${artwork.id}/exam/result`)}
-            >
-              시험 결과 보기
-            </Button>
-          ) : (
-            <Button size="compact" onClick={() => navigate(`/artworks/${artwork.id}/exam`)}>
-              시험 이어서 하기
-            </Button>
-          ))}
+        {/* 실기시험 작품: v1.5 실기 모의고사 응시 작품이면 응시·합격작 비교 결과로, 아니면 기존 실기시험 모드
+            (진행 중이면 이어서 하기, 끝났으면(STOP으로 actual_minutes 저장) 결과 보기) */}
+        {artwork.work_category === 'MOCK_EXAM' && (
+          <ArtworkMockExamCard artworkId={artwork.id}>
+            {artwork.actual_minutes ? (
+              <Button
+                variant="soft"
+                size="compact"
+                onClick={() => navigate(`/artworks/${artwork.id}/exam/result`)}
+              >
+                시험 결과 보기
+              </Button>
+            ) : (
+              <Button size="compact" onClick={() => navigate(`/artworks/${artwork.id}/exam`)}>
+                시험 이어서 하기
+              </Button>
+            )}
+          </ArtworkMockExamCard>
+        )}
         <ArtworkMeta artwork={artwork} options={options} />
         {(artwork.topic || artwork.description) && (
           <Card variant="soft" className={styles.topic}>

@@ -1,0 +1,109 @@
+{
+  "_comment": "대학 선택 화면 시연용 경향 문구 (DEMO). 실제 대학의 합격작 경향이 아니며 화면에 '시연용 예시'로 표시된다. 건국대학교는 여기 없음 — 실제 합격작 분석 결과만 쓴다.",
+  "universities": [
+    {
+      "slug": "khu",
+      "trend": {
+        "tags": [
+          "다양한 색채",
+          "역동적 구성"
+        ],
+        "summary": "다양한 색채 활용과 역동적인 화면 구성이 돋보이는 예시입니다.",
+        "status": "PUBLISHED",
+        "data_status": "DEMO",
+        "basis_note": "시연용 예시 문구 — 실제 합격작 분석 결과가 아님"
+      }
+    },
+    {
+      "slug": "kookmin",
+      "trend": {
+        "tags": [
+          "형태 변형",
+          "공간감"
+        ],
+        "summary": "소재의 형태 변형과 공간감 표현을 중심으로 한 예시입니다.",
+        "status": "PUBLISHED",
+        "data_status": "DEMO",
+        "basis_note": "시연용 예시 문구 — 실제 합격작 분석 결과가 아님"
+      }
+    },
+    {
+      "slug": "dankook-jukjeon",
+      "trend": {
+        "tags": [
+          "명암 대비",
+          "주제부 강조"
+        ],
+        "summary": "명암 대비로 주제부를 강조하는 표현을 보여 주는 예시입니다.",
+        "status": "PUBLISHED",
+        "data_status": "DEMO",
+        "basis_note": "시연용 예시 문구 — 실제 합격작 분석 결과가 아님"
+      }
+    },
+    {
+      "slug": "seoultech",
+      "trend": {
+        "tags": [
+          "균형 잡힌 구성",
+          "재질 표현"
+        ],
+        "summary": "균형 잡힌 화면 구성과 섬세한 재질 표현을 담은 예시입니다.",
+        "status": "PUBLISHED",
+        "data_status": "DEMO",
+        "basis_note": "시연용 예시 문구 — 실제 합격작 분석 결과가 아님"
+      }
+    },
+    {
+      "slug": "snu",
+      "trend": {
+        "tags": [
+          "발상 전환",
+          "절제된 색"
+        ],
+        "summary": "독창적인 발상과 절제된 색 사용이 어우러진 예시입니다.",
+        "status": "PUBLISHED",
+        "data_status": "DEMO",
+        "basis_note": "시연용 예시 문구 — 실제 합격작 분석 결과가 아님"
+      }
+    },
+    {
+      "slug": "sookmyung",
+      "trend": {
+        "tags": [
+          "부드러운 배색",
+          "리듬감"
+        ],
+        "summary": "부드러운 배색과 반복 배치로 리듬감을 만든 예시입니다.",
+        "status": "PUBLISHED",
+        "data_status": "DEMO",
+        "basis_note": "시연용 예시 문구 — 실제 합격작 분석 결과가 아님"
+      }
+    },
+    {
+      "slug": "ewha",
+      "trend": {
+        "tags": [
+          "여백 활용",
+          "섬세한 묘사"
+        ],
+        "summary": "여백을 살린 구성과 섬세한 세부 묘사가 특징인 예시입니다.",
+        "status": "PUBLISHED",
+        "data_status": "DEMO",
+        "basis_note": "시연용 예시 문구 — 실제 합격작 분석 결과가 아님"
+      }
+    },
+    {
+      "slug": "cau",
+      "trend": {
+        "tags": [
+          "강한 원근",
+          "대담한 배치"
+        ],
+        "summary": "강한 원근감과 대담한 소재 배치가 두드러진 예시입니다.",
+        "status": "PUBLISHED",
+        "data_status": "DEMO",
+        "basis_note": "시연용 예시 문구 — 실제 합격작 분석 결과가 아님"
+      }
+    }
+  ]
+}

@@ -53,6 +53,8 @@ from app.core import timezone as clock
 from app.models.enums import (
     AdmissionTrack,
     CatalogDataStatus,
+    DepartmentMappingStatus,
+    ExamDataPurpose,
     MockExamUnitKind,
     PracticalType,
     PublicationStatus,
@@ -72,6 +74,8 @@ from scripts.mock_exam_validate import validate_catalog
 UNIVERSITY_FIELDS = ("name", "campus", "logo_url", "logo_source", "source_note", "sort_order")
 UNIT_FIELDS = ("description", "sort_order", "is_active")
 EXAM_FIELDS = (
+    "source_campus",
+    "student_notice",
     "prompt_text",
     "topic",
     "materials_text",
@@ -108,22 +112,35 @@ async def _trend(
         return
     unit_id = unit.id if unit else None
     row = (
-        await session.execute(
-            select(TrendSummary).where(
-                TrendSummary.university_id == university.id,
-                TrendSummary.unit_id.is_(None)
-                if unit_id is None
-                else TrendSummary.unit_id == unit_id,
-                TrendSummary.department_id.is_(None),
+        (
+            await session.execute(
+                select(TrendSummary)
+                .where(
+                    TrendSummary.university_id == university.id,
+                    TrendSummary.unit_id.is_(None)
+                    if unit_id is None
+                    else TrendSummary.unit_id == unit_id,
+                    TrendSummary.department_id.is_(None),
+                    # 분석으로 만든 경향(analysis_id 있음)은 JSON 가져오기로 덮어쓰지 않는다
+                    TrendSummary.analysis_id.is_(None),
+                )
+                .order_by(TrendSummary.created_at.desc())
             )
         )
-    ).scalar_one_or_none()
+        .scalars()
+        .first()
+    )
     if row is None:
         row = TrendSummary(university_id=university.id, unit_id=unit_id, summary="")
         session.add(row)
         stats["trends_created"] += 1
     row.tags = [str(t)[:30] for t in data.get("tags", [])]
     row.summary = str(data["summary"])[:300]
+    # v1.5: DEMO(시연용 예시) / 실제 분석 구분, 근거 안내
+    if "data_status" in data:
+        row.data_status = CatalogDataStatus(data["data_status"])
+    if "basis_note" in data:
+        row.basis_note = data["basis_note"]
     row.status = PublicationStatus(data.get("status", PublicationStatus.DRAFT))
     if row.status == PublicationStatus.PUBLISHED and row.published_at is None:
         row.published_at = clock.utc_now()
@@ -132,6 +149,47 @@ async def _trend(
 def test_only_slugs(doc: dict[str, Any]) -> list[str]:
     universities = doc.get("universities", [])
     return [u["slug"] for u in universities if u["slug"].startswith(TEST_ONLY_SLUG_PREFIX)]
+
+
+async def _department_exists(
+    session: AsyncSession, university: University, d: dict[str, Any]
+) -> bool:
+    found = await session.scalar(
+        select(Department.id).where(
+            Department.university_id == university.id, Department.name == d["name"]
+        )
+    )
+    return found is not None
+
+
+async def _department(
+    session: AsyncSession,
+    university: University,
+    d: dict[str, Any],
+    default_status: CatalogDataStatus,
+    stats: Counter,
+) -> Department:
+    dept = (
+        await session.execute(
+            select(Department).where(
+                Department.university_id == university.id, Department.name == d["name"]
+            )
+        )
+    ).scalar_one_or_none()
+    if dept is None:
+        dept = Department(
+            university_id=university.id,
+            name=d["name"],
+            data_status=_status(d, default_status),
+        )
+        session.add(dept)
+        stats["departments_created"] += 1
+    if "sort_order" in d:
+        dept.sort_order = int(d["sort_order"])
+    if "is_active" in d:
+        dept.is_active = bool(d["is_active"])
+    await session.flush()
+    return dept
 
 
 async def import_catalog(session: AsyncSession, doc: dict[str, Any]) -> Counter:
@@ -158,6 +216,14 @@ async def import_catalog(session: AsyncSession, doc: dict[str, Any]) -> Counter:
             university.verified_at = clock.utc_now()
         await session.flush()
         await _trend(session, university, None, u.get("trend"), stats)
+
+        # v1.5 학과 선택지 (실기 단위와 연결되지 않은 학과도 '준비 중'으로 보여 준다)
+        for d in u.get("departments", []):
+            d = {"name": d} if isinstance(d, str) else d
+            if d.get("is_active") is False and not await _department_exists(session, university, d):
+                stats["departments_skipped"] += 1  # 숨기기만 하는 항목인데 그런 학과가 없음
+                continue
+            await _department(session, university, d, CatalogDataStatus.UNVERIFIED, stats)
 
         for x in u.get("units", []):
             unit = (
@@ -193,23 +259,7 @@ async def import_catalog(session: AsyncSession, doc: dict[str, Any]) -> Counter:
 
             for d in x.get("departments", []):
                 d = {"name": d} if isinstance(d, str) else d
-                dept = (
-                    await session.execute(
-                        select(Department).where(
-                            Department.university_id == university.id,
-                            Department.name == d["name"],
-                        )
-                    )
-                ).scalar_one_or_none()
-                if dept is None:
-                    dept = Department(
-                        university_id=university.id,
-                        name=d["name"],
-                        data_status=_status(d, unit.data_status),
-                    )
-                    session.add(dept)
-                    await session.flush()
-                    stats["departments_created"] += 1
+                dept = await _department(session, university, d, unit.data_status, stats)
                 first = d.get("first_year")
                 link = (
                     await session.execute(
@@ -229,6 +279,10 @@ async def import_catalog(session: AsyncSession, doc: dict[str, Any]) -> Counter:
                             department_id=dept.id,
                             first_year=first,
                             last_year=d.get("last_year"),
+                            mapping_status=DepartmentMappingStatus(
+                                d.get("mapping_status", DepartmentMappingStatus.OFFICIAL)
+                            ),
+                            mapping_note=d.get("mapping_note"),
                         )
                     )
                     # 바로 반영: 같은 학과가 다시 나와도 위 조회가 찾게
@@ -237,6 +291,10 @@ async def import_catalog(session: AsyncSession, doc: dict[str, Any]) -> Counter:
                     stats["unit_departments_created"] += 1
                 else:
                     link.last_year = d.get("last_year")
+                    if "mapping_status" in d:
+                        link.mapping_status = DepartmentMappingStatus(d["mapping_status"])
+                    if "mapping_note" in d:
+                        link.mapping_note = d["mapping_note"]
 
             for e in x.get("exams", []):
                 track = AdmissionTrack(e["track"])
@@ -262,6 +320,8 @@ async def import_catalog(session: AsyncSession, doc: dict[str, Any]) -> Counter:
                     stats["exams_created"] += 1
                 elif "data_status" in e:
                     exam.data_status = _status(e, exam.data_status)
+                if "data_purpose" in e:
+                    exam.data_purpose = ExamDataPurpose(e["data_purpose"])
                 if "practical_type" in e:
                     exam.practical_type = (
                         PracticalType(e["practical_type"]) if e["practical_type"] else None

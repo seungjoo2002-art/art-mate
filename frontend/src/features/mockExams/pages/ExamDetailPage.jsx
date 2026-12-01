@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import FullScreenStatus from '../../../components/layout/FullScreenStatus'
 import TopBar from '../../../components/layout/TopBar'
 import { Button, Card } from '../../../components/ui'
@@ -11,12 +11,14 @@ import { UNIT_KIND_LABELS, examYearTrack, universityName } from '../view'
 import styles from '../MockExam.module.css'
 
 /**
- * 실기 문제 상세 (/mock-exams/exams/:examId). 시작 전에는 합격작 이미지·공통점 분석을 보여 주지 않는다
+ * 실기 문제 상세 (/mock-exams/exams/:examId?department=). 시작 전에는 합격작 이미지·공통점 분석을
+ * 보여 주지 않는다. v1.5: 고른 학과를 함께 보여 주고 응시 기록에 남긴다.
  */
 export default function ExamDetailPage() {
   const { examId } = useParams()
+  const departmentId = useSearchParams()[0].get('department')
   const navigate = useNavigate()
-  const load = useCallback(() => getExam(examId), [examId])
+  const load = useCallback(() => getExam(examId, departmentId), [examId, departmentId])
   const { data: exam, error, reload } = useAsync(load)
   const [zoom, setZoom] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -35,7 +37,8 @@ export default function ExamDetailPage() {
     setBusy(true)
     setStartError('')
     try {
-      const attempt = await startAttempt(exam.id) // 진행 중이면 그 응시로 (이어서)
+      // 진행 중이면 그 응시로 (이어서). 고른 학과를 응시 기록에 남긴다
+      const attempt = await startAttempt(exam.id, exam.department?.id)
       navigate(`/mock-exams/attempts/${attempt.id}`)
     } catch (err) {
       setStartError(toErrorMessage(err))
@@ -53,7 +56,9 @@ export default function ExamDetailPage() {
             <span className={styles.uniText}>
               <span className={styles.uniName}>{universityName(exam.university)}</span>
               <span className={styles.uniSub}>
-                {exam.unit.name} · {UNIT_KIND_LABELS[exam.unit.kind]}
+                {exam.department
+                  ? exam.department.name
+                  : `${exam.unit.name} · ${UNIT_KIND_LABELS[exam.unit.kind]}`}
               </span>
             </span>
           </span>
@@ -78,6 +83,17 @@ export default function ExamDetailPage() {
           <p className={styles.notice} role="note">
             공식 모집요강으로 확인하기 전인 정보예요. 실제 시험과 다를 수 있어요.
           </p>
+        )}
+
+        {(exam.student_notice || exam.department?.demo_mapping) && (
+          <div className={styles.section}>
+            {exam.student_notice && <p className={styles.sourceNote}>{exam.student_notice}</p>}
+            {exam.department?.demo_mapping && (
+              <p className={styles.sourceNote}>
+                {exam.department.name}와(과) 이 실기고사의 연결은 기능 시연을 위한 임시 연결이에요.
+              </p>
+            )}
+          </div>
         )}
 
         <Card className={styles.section}>

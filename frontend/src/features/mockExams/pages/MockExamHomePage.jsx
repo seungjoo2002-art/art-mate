@@ -104,7 +104,7 @@ function AttemptSection({ title, attempts, empty, to, action }) {
                   <UniversityLogo university={a.university} size={32} />
                   <span className={styles.uniText}>
                     <span className={styles.itemTitle}>{universityName(a.university)}</span>
-                    <span className={styles.uniSub}>{a.unit_name}</span>
+                    <span className={styles.uniSub}>{a.department_name ?? a.unit_name}</span>
                   </span>
                 </span>
                 <span className={styles.itemMeta}>

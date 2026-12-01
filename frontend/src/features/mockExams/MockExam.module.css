@@ -133,6 +133,18 @@ img.logo {
   gap: 2px;
 }
 
+.demoTag {
+  display: inline-flex;
+  margin-left: var(--space-2);
+  padding: 1px var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  vertical-align: middle;
+}
+
 .trendTags {
   font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
@@ -201,6 +213,76 @@ img.logo {
 .selected {
   border-color: var(--color-dark);
   box-shadow: 0 0 0 1px var(--color-dark);
+}
+
+/* v1.5 데이터가 없는 학과·대학: 보이되 고를 수 없음 */
+.item:disabled,
+.item[aria-disabled='true'] {
+  cursor: default;
+  background: var(--color-surface-muted);
+  border-style: dashed;
+}
+
+.item:disabled:hover {
+  border-color: var(--color-border);
+}
+
+.item:disabled .itemTitle {
+  color: var(--color-text-sub);
+}
+
+.chips button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.preparing {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--color-text-sub);
+}
+
+/* v1.5 합격작 비교 분석 결과 (점수·그래프 없이 문단) */
+.feedbackBlock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.feedbackBlock h3 {
+  font-size: var(--text-md);
+  font-weight: var(--weight-bold);
+}
+
+.feedbackBlock p {
+  font-size: var(--text-sm);
+  line-height: 1.75;
+  color: var(--color-text);
+  white-space: pre-line;
+}
+
+.progress {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--color-text-sub);
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.sourceNote {
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  color: var(--color-text-muted);
 }
 
 .empty {

@@ -18,7 +18,7 @@ export function dataStatusBadge(status) {
 
 /** 대학 카드의 경향 문구: 태그 + 문장, 없으면 준비 중 */
 export function universityTrend(card) {
-  if (card.trend) return { tags: card.trend.tags, summary: card.trend.summary, note: null }
+  if (card.trend) return { ...card.trend, note: null }
   if (card.selection === 'UNITS' && card.unit_trends_available) {
     return { tags: [], summary: null, note: '학과를 고르면 학과별 합격작 경향을 볼 수 있어요' }
   }
@@ -80,7 +80,7 @@ export function resolveFinalPhoto(selectedId, finalPhotos) {
 export const examYearTrack = (e) => `${e.admission_year}학년도 ${e.track_label}`
 
 /** "건국대학교 (서울캠퍼스)" */
-export const universityName = (u) => (u.campus ? `${u.name} (${u.campus})` : u.name)
+export const universityName = (u) => (u.campus ? `${u.name}(${u.campus})` : u.name)
 
 /** 240 → "4시간" */
 export function formatLimit(minutes) {
@@ -88,4 +88,121 @@ export function formatLimit(minutes) {
   const m = minutes % 60
   if (!h) return `${m}분`
   return m ? `${h}시간 ${m}분` : `${h}시간`
+}
+
+// ---------------------------------------------------------------------------- v1.5 선택 순서
+
+const TRACK_LABELS = { EARLY: '수시', REGULAR: '정시' }
+
+/** 그 학년도·학과(통합 실기면 null)·전형의 실기 문제 묶음 */
+export function offeringFor(selection, departmentId, year, track) {
+  return (
+    selection.offerings.find(
+      (o) =>
+        (o.department_id ?? null) === (departmentId ?? null) &&
+        o.admission_year === year &&
+        o.track === track,
+    ) ?? null
+  )
+}
+
+/** 학년도를 고른 뒤 학과 목록: 모든 학과를 보여 주고 그 학년도 실기고사가 없으면 준비 중 */
+export function departmentsForYear(selection, year) {
+  return selection.departments.map((d) => ({
+    ...d,
+    available: year != null && d.years.includes(year),
+  }))
+}
+
+/** 수시·정시 칩: 둘 다 보여 주고 데이터가 없는 전형은 준비 중(선택 불가) */
+export function tracksFor(selection, departmentId, year) {
+  return selection.tracks.map((t) => ({
+    key: t,
+    label: TRACK_LABELS[t],
+    available: Boolean(offeringFor(selection, departmentId, year, t)),
+  }))
+}
+
+/** 대학 카드에서 바로 실기고사로 갈 수 있는지 (준비 중 대학은 안내만) */
+export const canEnterUniversity = (card) => card.exam_data === 'AVAILABLE'
+
+// ---------------------------------------------------------------------------- v1.5 비교 분석 상태
+
+const REASON_TEXT = {
+  NOT_CONSENTED: '합격작 비교 분석을 받으려면 외부 AI(Google Gemini) 이미지 전송 동의가 필요해요.',
+  PROVIDER_AGE_RESTRICTED:
+    'Google Gemini 이용 조건에 따라 만 18세 미만은 지금은 합격작 비교 분석을 이용할 수 없어요.',
+  TEEN_NOT_ENABLED: '만 14~17세 학생의 AI 이용은 아직 열리지 않았어요.',
+  UNDER_14_BLOCKED: '만 14세 미만은 지금은 이용할 수 없어요.',
+  GUARDIAN_PENDING: '보호자 확인을 기다리고 있어요.',
+  FINAL_PHOTO_CHANGED: '제출한 완성작 사진이 바뀌어 이전 분석 결과를 보여 주지 않아요.',
+  AI_BUDGET_EXCEEDED: '지금은 분석 요청이 많아 잠시 후 다시 시도해 주세요.',
+  IMAGE_QUALITY: '사진이 흐리거나 너무 어둡거나 밝아요. 작품 전체를 밝은 곳에서 다시 찍어 올려 주세요.',
+  SOURCE_URL_EXPIRED: '사진을 가져오지 못했어요. 다시 요청해 주세요.',
+}
+
+/**
+ * 비교 분석 영역 표시 (점수·수치 없음)
+ * → { tone: 'info'|'progress'|'error'|'ready', text, action: 'request'|'consent'|null, polling }
+ */
+export function analysisView(comparison) {
+  const { status, reason, can_request: canRequest } = comparison
+  switch (status) {
+    case 'PREPARING':
+      return { tone: 'info', text: '합격작 비교 분석은 준비 중이에요.', action: null, polling: false }
+    case 'UNAVAILABLE':
+      return {
+        tone: 'info',
+        text: '이 실기고사는 합격작 분석 데이터를 준비 중이에요.',
+        action: null,
+        polling: false,
+      }
+    case 'NOT_SUBMITTED':
+      return {
+        tone: 'info',
+        text: '완성작을 제출하면 합격작과 비교한 피드백을 받을 수 있어요.',
+        action: null,
+        polling: false,
+      }
+    case 'CONSENT_REQUIRED':
+      return {
+        tone: 'info',
+        text: REASON_TEXT[reason] ?? REASON_TEXT.NOT_CONSENTED,
+        action: reason === 'NOT_CONSENTED' || !reason ? 'consent' : null,
+        polling: false,
+      }
+    case 'NOT_REQUESTED':
+      return {
+        tone: 'info',
+        text: '같은 실기고사 합격작들과 내 완성작을 비교해 공통점·차이점·개선 방향을 글로 알려 드려요.',
+        action: 'request',
+        polling: false,
+      }
+    case 'QUEUED':
+    case 'RUNNING':
+      return {
+        tone: 'progress',
+        text: '합격작과 비교하고 있어요. 1~2분 정도 걸려요. 이 화면을 나가도 분석은 계속돼요.',
+        action: null,
+        polling: true,
+      }
+    case 'FAILED':
+      return {
+        tone: 'error',
+        text: REASON_TEXT[reason] ?? '분석을 완료하지 못했어요. 다시 시도해 주세요.',
+        action: canRequest ? 'request' : null,
+        polling: false,
+      }
+    case 'STALE':
+      return {
+        tone: 'info',
+        text: REASON_TEXT[reason] ?? '완성작이 바뀌었어요. 다시 분석을 요청해 주세요.',
+        action: canRequest ? 'request' : null,
+        polling: false,
+      }
+    case 'READY':
+      return { tone: 'ready', text: null, action: null, polling: false }
+    default:
+      return { tone: 'info', text: '합격작 비교 분석은 준비 중이에요.', action: null, polling: false }
+  }
 }

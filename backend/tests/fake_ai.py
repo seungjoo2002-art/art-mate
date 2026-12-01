@@ -181,3 +181,101 @@ class FakeUploader:
         marker = f"/object/upload/sign/{self.storage.bucket}/"
         path = unquote(urlsplit(url).path).split(marker, 1)[1]
         self.storage.objects[path] = data
+
+
+# ------------------------------------------------------------- v1.5 실기 모의고사 (Gemini 멀티모달)
+
+
+@dataclass
+class FakeVision:
+    """GeminiVisionClient 대체 (실제 호출 없음). 지시문의 특징 목록을 읽어 결정적으로 답한다.
+
+    - observe: 특징 키 → OBSERVED로 답할 이미지 조건 (기본: 모든 이미지에서 OBSERVED)
+    - feedback_outcomes: 피드백 응답 앞쪽에 끼워 넣을 dict (검증 실패 재시도 확인용)
+    - fail_codes: 차례로 LlmError를 던질 코드
+    """
+
+    observe: dict[str, Any] = field(default_factory=dict)
+    feedback_outcomes: list[dict[str, Any]] = field(default_factory=list)
+    fail_codes: list[str] = field(default_factory=list)
+    calls: list[dict[str, Any]] = field(default_factory=list)
+
+    async def generate(self, *, model, system, prompt, images, schema, temperature=0.2):  # type: ignore[no-untyped-def]
+        import hashlib
+        import re
+
+        from app.integrations.ai.gemini import LlmError
+        from app.mock_exam_analysis import prompts as p
+        from app.mock_exam_analysis.gemini_vision import VisionResponse
+
+        self.calls.append(
+            {"model": model, "schema": schema, "images": len(images), "prompt": prompt}
+        )
+        if self.fail_codes:
+            raise LlmError(self.fail_codes.pop(0), "fake failure", retryable=False)
+        digest = hashlib.sha256(images[0]).hexdigest() if images else ""
+        if schema is p.FEATURE_SCHEMA:
+            keys = re.findall(r"^- (\S+) \(", prompt, flags=re.M)
+            features = []
+            for k in keys:
+                rule = self.observe.get(k, True)
+                seen = rule(digest) if callable(rule) else rule
+                obs = (
+                    "OBSERVED" if seen is True else "NOT_OBSERVED" if seen is False else "UNCERTAIN"
+                )
+                features.append(
+                    {
+                        "key": k,
+                        "observation": obs,
+                        "evidence": f"{k} 근거: 화면 중앙",
+                        "region": "중앙",
+                    }
+                )
+            data = {"subject_matter": "과일과 도구", "features": features, "new_features": []}
+        elif schema is p.DISCOVERY_SCHEMA:
+            data = {
+                "candidates": [
+                    {
+                        "name": "띠 형태의 리듬 반복",
+                        "definition": "길고 얇은 띠가 화면에 반복적으로 등장한다",
+                        "category": "PLACEMENT",
+                        "why_common": "여러 작품에서 반복",
+                        "subject_specific": False,
+                    },
+                    {
+                        "name": "감귤 소재",
+                        "definition": "감귤류 과일이 등장한다",
+                        "category": "OTHER",
+                        "why_common": "출제 소재",
+                        "subject_specific": True,
+                    },
+                ]
+            }
+        elif schema is p.TREND_SCHEMA:
+            keys = re.findall(r"^- (\S+): ", prompt, flags=re.M)
+            data = {
+                "tags": ["강한 명암 대비", "역동적 구도"],
+                "summary": "합격작에서 강한 명암 대비와 역동적인 구성이 반복적으로 관찰됩니다.",
+                "used_feature_keys": keys[:2],
+            }
+        else:  # FEEDBACK_SCHEMA
+            if self.feedback_outcomes:
+                data = self.feedback_outcomes.pop(0)
+            else:
+                ctx = prompt.split("[분석 결과 JSON]\n", 1)[1]
+                import json as _json
+
+                c = _json.loads(ctx)["comparison"]
+                data = {
+                    "common_traits": "합격작들은 주제부에 강한 명암 대비를 두고 "
+                    "화면 전체에 흐름을 만들었습니다.",
+                    "similarities": "내 작품도 중앙의 주제부에 밝고 어두운 차이를 "
+                    "크게 두어 시선을 모았습니다.",
+                    "differences": "합격작에 비해 소재 배치가 수평적이어서 "
+                    "흐름이 조금 정적으로 보입니다.",
+                    "suggestions": "소재 하나를 대각선 방향으로 기울여 "
+                    "화면에 움직임을 더해 보세요.",
+                    "similar_keys": [x["key"] for x in c["shared"]][:3],
+                    "different_keys": [x["key"] for x in c["missing"]][:3],
+                }
+        return VisionResponse(data, 1200, 400, 50, model)

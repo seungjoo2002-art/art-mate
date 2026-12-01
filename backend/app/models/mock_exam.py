@@ -54,10 +54,15 @@ from app.models.enums import (
     AnalysisRunStatus,
     ArtFeatureCategory,
     CatalogDataStatus,
+    DepartmentMappingStatus,
+    ExamDataPurpose,
+    FeatureObservation,
+    MockExamAiPurpose,
     MockExamAttemptStatus,
     MockExamUnitKind,
     PracticalType,
     PublicationStatus,
+    RightsStatus,
 )
 
 MIN_ADMISSION_YEAR = 2000
@@ -115,6 +120,8 @@ class Department(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(100))
     data_status: Mapped[CatalogDataStatus] = _data_status()
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=true(), default=True)
+    # v1.5 학과 선택 화면 순서 (학과를 독립 선택지로 보여 준다)
+    sort_order: Mapped[int] = mapped_column(Integer, server_default=text("100"), default=100)
 
 
 class ExamUnit(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -161,6 +168,13 @@ class ExamUnitDepartment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     first_year: Mapped[int | None] = mapped_column(Integer)  # NULL = 처음부터
     last_year: Mapped[int | None] = mapped_column(Integer)  # NULL = 지금까지
+    # v1.5 연결 근거: 공식 확인 / 제공 자료 / 시연용
+    mapping_status: Mapped[DepartmentMappingStatus] = mapped_column(
+        enum_column(DepartmentMappingStatus, "mapping_status"),
+        default=DepartmentMappingStatus.OFFICIAL,
+        server_default=DepartmentMappingStatus.OFFICIAL.value,
+    )
+    mapping_note: Mapped[str | None] = mapped_column(String(300))
 
 
 class PracticalExam(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -196,6 +210,15 @@ class PracticalExam(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     allowed_materials: Mapped[str | None] = mapped_column(String(300))  # 사용 가능 재료
     paper_size: Mapped[str | None] = mapped_column(String(50))  # 용지 규격
     problem_image_url: Mapped[str | None] = mapped_column(String(500))  # 문제지 이미지
+    # v1.5 자료 출처: 학생 화면 대학명과 실제 출처 캠퍼스가 다를 수 있다 (예: 글로컬캠퍼스 자료로
+    # 시연)
+    source_campus: Mapped[str | None] = mapped_column(String(50))
+    data_purpose: Mapped[ExamDataPurpose] = mapped_column(
+        enum_column(ExamDataPurpose, "data_purpose"),
+        default=ExamDataPurpose.SERVICE,
+        server_default=ExamDataPurpose.SERVICE.value,
+    )
+    student_notice: Mapped[str | None] = mapped_column(String(300))  # 화면에 작게 보이는 출처 안내
     data_status: Mapped[CatalogDataStatus] = _data_status()
     source_note: Mapped[str | None] = mapped_column(String(500))
     verified_at: Mapped[datetime | None]
@@ -267,6 +290,26 @@ class AcceptedWork(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # 촬영 품질: 해상도·흐림·밝기·화이트밸런스·종이 영역 검출 여부 등 (전처리 결과)
     quality: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     note: Mapped[str | None] = mapped_column(String(500))
+    # v1.5 출처·권한·분석 상태
+    source_university: Mapped[str | None] = mapped_column(String(100))  # 실제 출처 대학
+    source_campus: Mapped[str | None] = mapped_column(String(50))  # 실제 출처 캠퍼스
+    source_caption: Mapped[str | None] = mapped_column(String(300))  # 이미지에 적힌 출처 문구
+    original_filename: Mapped[str | None] = mapped_column(String(255))
+    perceptual_hash: Mapped[str | None] = mapped_column(String(32))  # 유사 이미지(재업로드) 검출
+    rights_status: Mapped[RightsStatus] = mapped_column(
+        enum_column(RightsStatus, "rights_status"),
+        default=RightsStatus.UNCONFIRMED,
+        server_default=RightsStatus.UNCONFIRMED.value,
+    )
+    rights_checked_at: Mapped[datetime | None]
+    exclusion_reason: Mapped[str | None] = mapped_column(String(300))
+    analysis_status: Mapped[AnalysisRunStatus] = mapped_column(
+        enum_column(AnalysisRunStatus, "analysis_status"),
+        default=AnalysisRunStatus.PENDING,
+        server_default=AnalysisRunStatus.PENDING.value,
+    )
+    analysis_version: Mapped[str | None] = mapped_column(String(40))
+    analysis_error: Mapped[str | None] = mapped_column(String(300))
 
 
 class AcceptedWorkMetrics(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -307,6 +350,15 @@ class AcceptedWorkFeature(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     category: Mapped[ArtFeatureCategory] = mapped_column(
         enum_column(ArtFeatureCategory, "category")
     )
+    # v1.5 관찰 여부: OBSERVED만 빈도에 센다. 작품마다 모든 표준 특징에 대해 1행 (분모 = 유효 작품
+    # 수)
+    observation: Mapped[FeatureObservation] = mapped_column(
+        enum_column(FeatureObservation, "observation"),
+        default=FeatureObservation.OBSERVED,
+        server_default=FeatureObservation.OBSERVED.value,
+    )
+    region: Mapped[str | None] = mapped_column(String(200))  # 작품 내 해당 영역
+    related_metrics: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     observed_text: Mapped[str] = mapped_column(String(1000))  # 모델이 쓴 원래 표현
     evidence: Mapped[str | None] = mapped_column(String(1000))  # 관찰 근거 (화면 위치 등)
     confidence: Mapped[Decimal | None] = mapped_column(Numeric(4, 3))
@@ -400,6 +452,9 @@ class TrendSummary(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         ARRAY(String(30)), server_default=text("'{}'::varchar[]"), default=list
     )
     summary: Mapped[str] = mapped_column(String(300))
+    # v1.5 실제 분석(VERIFIED·UNVERIFIED) / 시연용 예시(DEMO) 구분 — DEMO는 화면에 '시연용 예시'
+    data_status: Mapped[CatalogDataStatus] = _data_status()
+    basis_note: Mapped[str | None] = mapped_column(String(200))  # 예: 글로컬캠퍼스 수시 합격작 기준
     status: Mapped[PublicationStatus] = mapped_column(
         enum_column(PublicationStatus, "status"), default=PublicationStatus.DRAFT
     )
@@ -459,12 +514,19 @@ class MockExamAttempt(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     elapsed_seconds: Mapped[int | None] = mapped_column(Integer)  # 제출 시 작업 시간 (초)
     time_limit_minutes: Mapped[int | None] = mapped_column(Integer)  # 시작 당시 제한 시간
     over_time_limit: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
+    # v1.5 학생이 고른 학과 (여러 학과가 같은 실기고사를 공유해도 본인이 고른 학과명을 보여 준다).
+    # 학과 행이 바뀌거나 지워져도 응시 당시 이름은 남긴다
+    department_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("departments.id", ondelete="SET NULL")
+    )
+    department_name: Mapped[str | None] = mapped_column(String(100))
 
 
 class MockExamInternalAnalysis(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """학생 완성작의 내부 분석 (정량 지표·미술적 특징·합격작 비교 계산). 학생 API에 노출 금지.
 
-    1단계에서는 행을 만들지 않는다 (분석 기능 비활성화).
+    v1.5: 분석 1회 = 1행. photo_sha256이 지금 최종 완성작과 다르면 지난 결과로 보고 보여 주지
+    않는다.
     """
 
     __tablename__ = "mock_exam_internal_analyses"
@@ -482,6 +544,8 @@ class MockExamInternalAnalysis(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     model: Mapped[str | None] = mapped_column(String(80))
     analysis_version: Mapped[str] = mapped_column(String(40))
     analyzed_at: Mapped[datetime | None]
+    photo_sha256: Mapped[str | None] = mapped_column(String(64))  # 분석한 이미지 내용
+    error_code: Mapped[str | None] = mapped_column(String(50))
 
 
 class MockExamFeedback(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -504,3 +568,48 @@ class MockExamFeedback(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         enum_column(PublicationStatus, "status"), default=PublicationStatus.DRAFT
     )
     published_at: Mapped[datetime | None]
+    # v1.5 어떤 사진에 대한 글인지 (최종 완성작이 바뀌면 숨김)
+    photo_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("artwork_photos.id", ondelete="SET NULL")
+    )
+    # v1.5 성장 리포트 연동용: 차이점으로 짚은 표준 특징 키 (출처 = AI 합격작 비교, 강사 평가 아님)
+    improvement_keys: Mapped[list[str]] = mapped_column(
+        ARRAY(String(80)), server_default=text("'{}'::varchar[]"), default=list
+    )
+    model: Mapped[str | None] = mapped_column(String(80))
+
+
+class MockExamAiCall(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """외부 AI 호출 1건 기록 (v1.5): 모델·토큰·응답 시간·추정 비용.
+
+    관리자 전용, 본문은 저장하지 않음.
+
+    추정 비용은 설정의 단가표로 계산한 값이다 (실제 청구액은 Google 결제 화면으로 확인).
+    """
+
+    __tablename__ = "mock_exam_ai_calls"
+    __table_args__ = (
+        Index("ix_mock_exam_ai_calls_purpose", "purpose", "created_at"),
+        Index("ix_mock_exam_ai_calls_attempt", "attempt_id"),
+    )
+
+    purpose: Mapped[MockExamAiPurpose] = mapped_column(enum_column(MockExamAiPurpose, "purpose"))
+    model: Mapped[str] = mapped_column(String(80))
+    status: Mapped[str] = mapped_column(String(20))  # OK / ERROR
+    error_code: Mapped[str | None] = mapped_column(String(50))
+    input_tokens: Mapped[int] = mapped_column(Integer, server_default=text("0"), default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, server_default=text("0"), default=0)
+    latency_ms: Mapped[int] = mapped_column(Integer, server_default=text("0"), default=0)
+    estimated_cost_usd: Mapped[Decimal] = mapped_column(
+        Numeric(12, 6), server_default=text("0"), default=Decimal(0)
+    )
+    exam_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("practical_exams.id", ondelete="SET NULL")
+    )
+    accepted_work_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("accepted_works.id", ondelete="SET NULL")
+    )
+    attempt_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("mock_exam_attempts.id", ondelete="SET NULL")
+    )
+    label: Mapped[str | None] = mapped_column(String(100))  # 실험 이름 등

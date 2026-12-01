@@ -37,20 +37,31 @@ export function StatusBadge({ status }) {
   )
 }
 
-/** 합격작 경향: 태그 · 태그 + 한두 문장 (수치·그래프 없음) */
-export function TrendText({ trend, note }) {
+/**
+ * 합격작 경향: 태그 · 태그 + 한두 문장 (수치·그래프 없음).
+ * v1.5: 시연용 예시 문구는 작은 '시연용 예시' 표시, 실제 분석은 근거(예: 글로컬캠퍼스 수시 합격작 기준)
+ */
+export function TrendText({ trend, note, showBasis = false }) {
   if (!trend) return <p className={styles.trendNote}>{note}</p>
   return (
     <div className={styles.trend}>
-      {trend.tags?.length > 0 && <p className={styles.trendTags}>{trend.tags.join(' · ')}</p>}
+      {trend.tags?.length > 0 && (
+        <p className={styles.trendTags}>
+          {trend.tags.join(' · ')}
+          {trend.is_demo && <span className={styles.demoTag}>시연용 예시</span>}
+        </p>
+      )}
       {trend.summary && <p className={styles.trendSummary}>{trend.summary}</p>}
+      {showBasis && trend.basis && !trend.is_demo && (
+        <p className={styles.sourceNote}>{trend.basis} 기준</p>
+      )}
     </div>
   )
 }
 
-export function UniversityTrend({ card }) {
+export function UniversityTrend({ card, showBasis = false }) {
   const t = universityTrend(card)
-  return <TrendText trend={t.note ? null : t} note={t.note} />
+  return <TrendText trend={t.note ? null : t} note={t.note} showBasis={showBasis} />
 }
 
 /** 제시 소재·문제 이미지 크게 보기 (공개 이미지 주소). 바탕·닫기·Esc로 닫음 */

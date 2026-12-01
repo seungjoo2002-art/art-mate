@@ -126,7 +126,8 @@ async def test_catalog_import_is_idempotent(  # type: ignore[no-untyped-def]
             assert not any(k.endswith("_created") for k in stats), stats
         await session.commit()
     rows = await _sql(app, "SELECT count(*) FROM universities")
-    assert rows[0][0] == 11
+    # v1.5: 후보 11곳(표시 9 + 숨김 2) + 테스트 대학 1 — 다시 가져와도 늘지 않음
+    assert rows[0][0] == 12
 
 
 async def test_university_list_search_and_branches(  # type: ignore[no-untyped-def]
@@ -136,8 +137,8 @@ async def test_university_list_search_and_branches(  # type: ignore[no-untyped-d
 ) -> None:
     student = await actors.signup()
     universities = await _get(client, student, "/universities")
-    assert len(universities) == 11
-    assert universities[0]["name"] == "건국대학교"  # 시연 대학을 맨 위에
+    assert len(universities) == 10  # v1.5: 9개 대학(가나다순) + 테스트 환경 전용 가상 대학
+    assert universities[0]["name"] == "건국대학교"  # 가나다순 첫 번째
     by_name = {u["name"]: u for u in universities}
 
     konkuk = by_name["건국대학교"]
@@ -161,9 +162,12 @@ async def test_university_list_search_and_branches(  # type: ignore[no-untyped-d
     assert [u["name"] for u in await _get(client, student, "/universities?q=건 국 대")] == [
         "건국대학교"
     ]
-    assert [u["name"] for u in await _get(client, student, "/universities?q=ERICA")] == [
-        "한양대학교 ERICA"
+    # 캠퍼스로도 찾음 (단국대학교 죽전)
+    assert [u["name"] for u in await _get(client, student, "/universities?q=죽전")] == [
+        "단국대학교"
     ]
+    # v1.5 목록에서 뺀 대학은 검색에도 나오지 않음 (행은 is_active=false로 보존)
+    assert await _get(client, student, "/universities?q=ERICA") == []
     assert await _get(client, student, "/universities?q=없는대학") == []
     assert await _get(client, student, "/universities?q=%25") == []
 
@@ -237,7 +241,12 @@ async def test_trend_only_published_and_accepted_works_as_flag(  # type: ignore[
         unit=unit_id,
     )
     group = (await _konkuk_units(client, student))["GROUP"]
-    assert group["trend"] == {"tags": ["태그1", "태그2"], "summary": "공개 요약"}
+    assert group["trend"] == {
+        "tags": ["태그1", "태그2"],
+        "summary": "공개 요약",
+        "is_demo": False,  # v1.5: 시연용 예시 여부 (기본 UNVERIFIED = 실제 분석)
+        "basis": None,
+    }
     card = (await _get(client, student, "/universities?q=건국"))[0]
     assert card["unit_trends_available"] is True
     assert card["trend"] is None  # 대학 전체 경향은 없음
@@ -362,7 +371,12 @@ async def test_attempt_full_flow(  # type: ignore[no-untyped-def]
     assert attempt["exam"]["id"] == exam["id"]
     assert attempt["timer"]["state"] == "RUNNING"
     assert attempt["time_limit_minutes"] == 240
-    assert attempt["comparison"] == {"enabled": False, "status": "PREPARING"}
+    assert attempt["comparison"] == {
+        "enabled": False,
+        "status": "PREPARING",
+        "reason": None,
+        "can_request": False,
+    }
     assert attempt["feedback"] is None
 
     # 작품: 모의고사 분류, 실기고사 정보, 스케치·중간·완성 단계
@@ -676,7 +690,8 @@ async def test_feedback_hidden_until_published_and_enabled(  # type: ignore[no-u
     )
     detail = await _get(client, student, f"/attempts/{attempt['id']}")
     assert detail["feedback"] is None
-    assert detail["comparison"] == {"enabled": False, "status": "PREPARING"}
+    assert detail["comparison"]["enabled"] is False
+    assert detail["comparison"]["status"] == "PREPARING"
 
 
 # ============================================================================ 분리·권한 (구조)

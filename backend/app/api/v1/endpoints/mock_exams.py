@@ -19,15 +19,19 @@ from app.core.security import CurrentUser
 from app.models.enums import MockExamAttemptStatus, UserType
 from app.models.profile import Profile
 from app.schemas.mock_exams import (
+    AdminAnalysisOverview,
     AdminExamInternal,
+    ArtworkMockExam,
     AttemptCreate,
     AttemptDetail,
     AttemptSubmit,
     AttemptSummary,
+    ComparisonState,
     PracticalExamCard,
     PracticalExamDetail,
     UniversityCard,
     UniversityDetail,
+    UniversitySelection,
 )
 from app.services.mock_exams import MockExamService
 
@@ -58,6 +62,20 @@ async def get_university(
 
 
 @router.get(
+    "/universities/{university_id}/selection",
+    summary="선택 순서용 정보 (학년도 → 학과 → 수시·정시 → 실기 문제)",
+    description="학과는 각각 독립 선택지다. 여러 학과가 같은 실기고사를 공유하면 "
+    "offerings에서 같은 실기고사 ID로 연결된다 (학년도별). "
+    "실기고사가 없는 대학·학과는 years가 비어 있다 → '준비 중'.",
+    responses=READ_ERRORS,
+)
+async def get_selection(
+    university_id: uuid.UUID, _: Student, session: DbSession, settings: AppSettings
+) -> UniversitySelection:
+    return await MockExamService(session, settings).get_selection(university_id)
+
+
+@router.get(
     "/units/{unit_id}/practical-exams", summary="실기 단위의 실기 문제 목록", responses=READ_ERRORS
 )
 async def list_unit_exams(
@@ -68,9 +86,15 @@ async def list_unit_exams(
 
 @router.get("/practical-exams/{exam_id}", summary="실기 문제 상세", responses=READ_ERRORS)
 async def get_exam(
-    exam_id: uuid.UUID, _: Student, session: DbSession, settings: AppSettings
+    exam_id: uuid.UUID,
+    _: Student,
+    session: DbSession,
+    settings: AppSettings,
+    department_id: Annotated[
+        uuid.UUID | None, Query(description="고른 학과 (이 실기고사와 연결된 학과만, 아니면 422)")
+    ] = None,
 ) -> PracticalExamDetail:
-    return await MockExamService(session, settings).get_exam(exam_id)
+    return await MockExamService(session, settings).get_exam(exam_id, department_id)
 
 
 @router.post(
@@ -90,7 +114,9 @@ async def start_attempt(
     settings: AppSettings,
     storage: OptionalStorage,
 ) -> AttemptDetail:
-    detail, created = await MockExamService(session, settings, storage).start(owner, data.exam_id)
+    detail, created = await MockExamService(session, settings, storage).start(
+        owner, data.exam_id, data.department_id
+    )
     if not created:
         response.status_code = status.HTTP_200_OK
     return detail
@@ -119,7 +145,8 @@ async def get_attempt(
     "/attempts/{attempt_id}/submit",
     summary="완성작 제출",
     description="최종 완성작(완성 단계 사진)을 지정해 제출한다. 제한 시간을 넘겨도 제출할 수 있다. "
-    "타이머를 멈추고 작품을 완료 처리한다. 합격작 비교 분석은 요청하지 않는다 (1단계).",
+    "타이머를 멈추고 작품을 완료 처리한다. 합격작 비교 분석은 따로 요청한다 "
+    "(POST /attempts/{id}/analysis, 외부 AI 전송 동의 필요).",
     responses=WRITE_ERRORS,
 )
 async def submit_attempt(
@@ -134,6 +161,39 @@ async def submit_attempt(
     return await MockExamService(session, settings, storage).submit(
         owner, attempt_id, data.final_photo_id, user.access_token
     )
+
+
+@router.post(
+    "/attempts/{attempt_id}/analysis",
+    summary="합격작 비교 분석 요청",
+    description="제출한 최종 완성작을 같은 실기고사 합격작과 비교한 글 피드백을 만든다 "
+    "(Worker 처리). MOCK_EXAM_COMPARISON 동의가 필요하다. 같은 사진으로 이미 분석 중이거나 "
+    "결과가 있으면 새로 만들지 않고 현재 상태를 돌려준다 (중복 호출 방지). "
+    "실패한 뒤에는 다시 요청할 수 있다.",
+    responses=WRITE_ERRORS,
+)
+async def request_analysis(
+    attempt_id: uuid.UUID,
+    owner: Student,
+    user: CurrentUser,
+    session: DbSession,
+    settings: AppSettings,
+    storage: OptionalStorage,
+) -> ComparisonState:
+    return await MockExamService(session, settings, storage).request_analysis(
+        owner, attempt_id, user.access_token
+    )
+
+
+@router.get(
+    "/artworks/{artwork_id}",
+    summary="작품에 연결된 실기 모의고사 (아카이브 작품 상세용)",
+    responses=READ_ERRORS,
+)
+async def artwork_attempt(
+    artwork_id: uuid.UUID, owner: Student, session: DbSession, settings: AppSettings
+) -> ArtworkMockExam:
+    return await MockExamService(session, settings).for_artwork(owner, artwork_id)
 
 
 @router.delete(
@@ -162,3 +222,15 @@ async def exam_internal(
     exam_id: uuid.UUID, _: SystemAdmin, session: DbSession, settings: AppSettings
 ) -> AdminExamInternal:
     return await MockExamService(session, settings).admin_exam_internal(exam_id)
+
+
+@admin.get(
+    "/analysis",
+    summary="합격작 분석·외부 AI 사용량 현황 (ADMIN)",
+    description="실기고사별 합격작 분석 상태, 학생 분석 상태, 외부 AI 호출 수·토큰·추정 비용 합계.",
+    responses=AUTH_ERRORS,
+)
+async def analysis_overview(
+    _: SystemAdmin, session: DbSession, settings: AppSettings
+) -> AdminAnalysisOverview:
+    return await MockExamService(session, settings).admin_analysis_overview()

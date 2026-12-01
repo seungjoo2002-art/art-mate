@@ -326,6 +326,8 @@ class AiJobType(StrEnum):
     PRACTICE_RECOMMEND = "PRACTICE_RECOMMEND"  # AI 맞춤 연습 과제
     # v1.3 AI 시각적 첨삭 (OpenAI 이미지 수정, 외부 전송 · VISUAL_CRITIQUE 동의 필요)
     IMAGE_REVISE = "IMAGE_REVISE"
+    # v1.5 실기 모의고사 합격작 비교 분석 (Gemini, 외부 전송 · MOCK_EXAM_COMPARISON 동의 필요)
+    MOCK_EXAM_ANALYZE = "MOCK_EXAM_ANALYZE"
 
 
 class AiJobStatus(StrEnum):
@@ -376,6 +378,8 @@ class AiConsentPurpose(StrEnum):
     GROWTH_COACHING = "GROWTH_COACHING"  # v0.7: 누적 첨삭 기반 성장 리포트 설명·맞춤 과제
     # v1.3: 고른 작품 사진 + 개선사항을 이미지 수정 AI로 보내 학습용 수정 예시 생성
     VISUAL_CRITIQUE = "VISUAL_CRITIQUE"
+    # v1.5: 실기 모의고사 최종 완성작을 Gemini로 보내 같은 실기고사 합격작과 비교한 글 피드백 생성
+    MOCK_EXAM_COMPARISON = "MOCK_EXAM_COMPARISON"
 
 
 class FeedbackStatus(StrEnum):
@@ -993,6 +997,55 @@ class AcceptedWorkStatus(StrEnum):
 
     ACTIVE = "ACTIVE"
     EXCLUDED = "EXCLUDED"
+
+
+class DepartmentMappingStatus(StrEnum):
+    """학과 ↔ 실기 단위 연결의 근거 (v1.5).
+
+    - OFFICIAL: 공식 모집요강으로 확인
+    - SOURCE_DATA: 제공된 자료(합격작 캡션 등)에서 확인 — 공식 확인은 아님
+    - DEMO: 시연용 연결 (근거 없음, 실제 입시 정보로 단정하지 않음)
+    """
+
+    OFFICIAL = "OFFICIAL"
+    SOURCE_DATA = "SOURCE_DATA"
+    DEMO = "DEMO"
+
+
+class ExamDataPurpose(StrEnum):
+    """실기고사 데이터의 사용 목적 (v1.5).
+
+    DEMO_SHOWCASE: 기능 시연용 (예: 다른 캠퍼스 자료 연결)."""
+
+    SERVICE = "SERVICE"
+    DEMO_SHOWCASE = "DEMO_SHOWCASE"
+
+
+class RightsStatus(StrEnum):
+    """합격작 이미지 이용 권한 확인 상태. CONFIRMED만 외부 AI 분석에 쓴다 (v1.5)."""
+
+    CONFIRMED = "CONFIRMED"
+    UNCONFIRMED = "UNCONFIRMED"
+
+
+class FeatureObservation(StrEnum):
+    """특징 관찰 결과 (v1.5). UNCERTAIN은 빈도 계산에서 '관찰'로 세지 않는다."""
+
+    OBSERVED = "OBSERVED"
+    NOT_OBSERVED = "NOT_OBSERVED"
+    UNCERTAIN = "UNCERTAIN"
+
+
+class MockExamAiPurpose(StrEnum):
+    """외부 AI 호출 목적 (비용·사용량 기록, v1.5)."""
+
+    ACCEPTED_FEATURES = "ACCEPTED_FEATURES"  # 합격작 1장 특징
+    EXAM_DISCOVERY = "EXAM_DISCOVERY"  # 실기고사 합격작 여러 장 공통 후보 탐색
+    TREND_SUMMARY = "TREND_SUMMARY"  # 대학·단위 경향 문구
+    STUDENT_FEATURES = "STUDENT_FEATURES"  # 학생 완성작 특징
+    STUDENT_FEEDBACK = "STUDENT_FEEDBACK"  # 학생 비교 피드백 글
+    MODEL_COMPARISON = "MODEL_COMPARISON"  # 모델 비교 실험
+    MODEL_LIST = "MODEL_LIST"  # 사용 가능한 모델 목록 조회 (무료)
 
 
 class AnalysisRunStatus(StrEnum):

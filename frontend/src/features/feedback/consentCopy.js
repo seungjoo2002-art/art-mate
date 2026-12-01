@@ -55,6 +55,41 @@ export function consentCopy(purpose, provider = 'OPENAI') {
       submit: '동의하기',
     }
   }
+  if (purpose === 'MOCK_EXAM_COMPARISON') {
+    // v1.5 실기 모의고사 합격작 비교: 완성작 사진을 Google Gemini로 보낸다
+    // (Gemini API 약관상 만 18세 미만은 운영자 허용 전까지 이용 불가)
+    const g = RECIPIENT.GOOGLE_GEMINI
+    return {
+      title: '외부 AI 이미지 분석 동의 (합격작 비교)',
+      sub: '실기 모의고사 완성작을 같은 실기고사 합격작과 비교한 피드백을 받으려면 아래 내용에 동의해 주세요.',
+      items: [
+        [
+          '목적',
+          '제출한 최종 완성작 사진을 AI가 관찰해, 같은 실기고사 합격작들의 공통 특징과 비교한 공통점·차이점·개선 방향을 글로 만들어요. 점수나 합격 가능성을 평가하지 않아요.',
+        ],
+        ['제공받는 곳', g.who],
+        [
+          '보내는 내용',
+          "'합격작 비교 분석 받기'를 누를 때 최종 완성작 사진 1장(분석용으로 크기를 줄이고 사진 정보는 지워요)과 합격작 분석 요약만 보내요. 이름·학원·작품 제목·녹음은 보내지 않아요. 사진에 이름 등이 보이면 함께 전달될 수 있어요.",
+        ],
+        ['보관', `ART MATE: 분석 결과는 작품을 삭제할 때까지 비공개로 보관해요. ${g.keep}`],
+        [
+          '나이별 이용',
+          '생년월로 나이 구간만 확인하고 생년월은 저장하지 않아요. Google Gemini 이용 조건에 따라 만 18세 미만은 지금은 이용할 수 없어요.',
+        ],
+        [
+          'AI 분석 안내',
+          'AI 분석은 틀릴 수 있어요. 합격작과 다르다고 해서 잘못된 표현은 아니에요. 참고용으로만 보고 선생님 피드백과 함께 판단해 주세요.',
+        ],
+        ['거부할 권리', '동의하지 않아도 실기 모의고사 응시·제출·아카이브는 그대로 쓸 수 있어요.'],
+        ['동의 철회', '마이페이지 > 설정에서 언제든 철회할 수 있어요. 기다리는 분석은 취소돼요.'],
+      ],
+      agree: '위 내용을 확인했고 최종 완성작 사진을 AI(Google Gemini)로 보내는 데 동의합니다.',
+      guardianAgree:
+        '위 내용을 확인했고 자녀의 최종 완성작 사진을 AI(Google Gemini)로 보내는 데 동의합니다.',
+      submit: '동의하기',
+    }
+  }
   if (purpose === 'VISUAL_CRITIQUE') {
     // v1.3 AI 수정본: 작품 이미지는 OpenAI로만 보낸다 (Gemini API 약관은 18세 미만 이용 서비스 금지)
     const o = RECIPIENT.OPENAI
@@ -134,11 +169,13 @@ export function consentReasonMessage(reason) {
     return '만 18세 미만 학생의 AI 첨삭 정리는 아직 준비 중이에요. 녹음과 대본은 그대로 쓸 수 있어요.'
   if (reason === 'UNDER_14_BLOCKED')
     return '만 14세 미만은 아직 AI 첨삭 정리를 쓸 수 없어요. 녹음과 대본은 그대로 쓸 수 있어요.'
+  if (reason === 'PROVIDER_AGE_RESTRICTED')
+    return 'Google Gemini 이용 조건에 따라 만 18세 미만은 지금은 이 기능을 이용할 수 없어요. 실기 모의고사 응시·제출은 그대로 쓸 수 있어요.'
   return null
 }
 
 /** 보호자 확인을 기다리는 대신 이용할 수 없는 상태 */
-export const BLOCKED_REASONS = ['TEEN_NOT_ENABLED', 'UNDER_14_BLOCKED']
+export const BLOCKED_REASONS = ['TEEN_NOT_ENABLED', 'UNDER_14_BLOCKED', 'PROVIDER_AGE_RESTRICTED']
 
 /**
  * 보호자 확인 링크 (토큰은 동의·재발급 응답에서 한 번만 받는다).

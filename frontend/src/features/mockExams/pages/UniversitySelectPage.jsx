@@ -7,7 +7,7 @@ import { useAsync } from '../../../hooks/useAsync'
 import { toErrorMessage } from '../../../utils/errorMessages'
 import { listUniversities } from '../api'
 import { StatusBadge, UniversityLogo, UniversityTrend } from '../components/parts'
-import { universityName } from '../view'
+import { canEnterUniversity, universityName } from '../view'
 import styles from '../MockExam.module.css'
 
 const SEARCH_DELAY_MS = 250
@@ -28,6 +28,7 @@ export default function UniversitySelectPage() {
   }, [q, setParams])
 
   const load = useCallback(() => listUniversities(query), [query])
+  const [opened, setOpened] = useState(null)
   const { data, error, reload } = useAsync(load)
 
   return (
@@ -64,35 +65,72 @@ export default function UniversitySelectPage() {
           <ul className={styles.list} aria-label="대학 목록">
             {data.map((u) => (
               <li key={u.id}>
-                <Link to={`/mock-exams/universities/${u.id}`} className={styles.item}>
-                  <span className={styles.itemRow}>
-                    <span className={styles.uniHead}>
-                      <UniversityLogo university={u} />
-                      <span className={styles.uniName}>{universityName(u)}</span>
-                    </span>
-                    <ChevronRight size={18} aria-hidden />
-                  </span>
-                  <UniversityTrend card={u} />
-                  <span className={styles.badges}>
-                    {u.exam_data === 'AVAILABLE' ? (
-                      <span className={`${styles.status} ${styles.ready}`}>실기고사 응시 가능</span>
-                    ) : (
-                      <span className={styles.status}>실기고사 준비 중</span>
-                    )}
-                    {u.selection === 'UNIFIED' && <span className={styles.status}>통합 실기</span>}
-                    {/* 공식 확인 전(UNVERIFIED)은 목록 하단 안내 한 줄로 대신하고, 시연용만 카드마다 표시 */}
-                    {u.data_status === 'DEMO' && <StatusBadge status={u.data_status} />}
-                  </span>
-                </Link>
+                <UniversityItem
+                  university={u}
+                  open={opened === u.id}
+                  onPreparing={() => setOpened((id) => (id === u.id ? null : u.id))}
+                />
               </li>
             ))}
           </ul>
         )}
         <p className={styles.small}>
           대학 목록과 실기 정보는 공식 모집요강으로 확인하는 중이며, 확인된 대학부터 순차적으로
-          추가돼요. 합격작 경향은 실제 합격작 분석 결과이며 대학의 공식 평가 기준이 아니에요.
+          추가돼요. 경향 문구는 합격작 분석 결과(근거 표시) 또는 '시연용 예시'이며, 대학의 공식 평가
+          기준이 아니에요.
         </p>
       </main>
     </>
+  )
+}
+
+/** 대학 카드. 실기고사가 준비된 대학만 다음 단계로, 나머지는 '준비 중' 안내만 (이동하지 않음) */
+function UniversityItem({ university: u, open, onPreparing }) {
+  const head = (
+    <span className={styles.itemRow}>
+      <span className={styles.uniHead}>
+        <UniversityLogo university={u} />
+        <span className={styles.uniName}>{universityName(u)}</span>
+      </span>
+      {canEnterUniversity(u) && <ChevronRight size={18} aria-hidden />}
+    </span>
+  )
+  const badges = (
+    <span className={styles.badges}>
+      {canEnterUniversity(u) ? (
+        <span className={`${styles.status} ${styles.ready}`}>실기고사 응시 가능</span>
+      ) : (
+        <span className={styles.status}>실기고사 데이터 준비 중</span>
+      )}
+      {u.selection === 'UNIFIED' && <span className={styles.status}>통합 실기</span>}
+      {/* 공식 확인 전(UNVERIFIED)은 목록 하단 안내 한 줄로 대신하고, 시연용만 카드마다 표시 */}
+      {u.data_status === 'DEMO' && <StatusBadge status={u.data_status} />}
+    </span>
+  )
+  if (canEnterUniversity(u)) {
+    return (
+      <Link to={`/mock-exams/universities/${u.id}`} className={styles.item}>
+        {head}
+        <UniversityTrend card={u} showBasis />
+        {badges}
+      </Link>
+    )
+  }
+  return (
+    <button
+      type="button"
+      className={styles.item}
+      aria-expanded={open}
+      onClick={onPreparing}
+    >
+      {head}
+      <UniversityTrend card={u} showBasis />
+      {badges}
+      {open && (
+        <span className={styles.preparing} role="status">
+          실기고사 데이터 준비 중이에요. 공식 모집요강을 확인한 뒤 응시할 수 있게 될 예정이에요.
+        </span>
+      )}
+    </button>
   )
 }

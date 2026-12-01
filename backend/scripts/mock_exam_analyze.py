@@ -1,0 +1,480 @@
+"""실기 모의고사 합격작 분석 CLI (v1.5, 관리자용). 외부 AI 호출은 모두 mock_exam_ai_calls에 기록되고
+누적 추정 비용이 MOCK_EXAM_BUDGET_USD를 넘으면 멈춘다. 작품마다 커밋하므로 중단해도 이어서 실행된다.
+
+    uv run python -m scripts.mock_exam_analyze models                       # 사용 가능한 Gemini 모델 (무료)
+    uv run python -m scripts.mock_exam_analyze register data/mock_exam/private/accepted_works.json
+    uv run python -m scripts.mock_exam_analyze metrics --year 2024          # OpenCV 지표만 (외부 호출 없음)
+    uv run python -m scripts.mock_exam_analyze compare-models --models gemini-3.8-flash,gemini-3.1-pro-preview
+    uv run python -m scripts.mock_exam_analyze analyze --year 2024 --model <모델>   # 후보 탐색 + 작품별 특징
+    uv run python -m scripts.mock_exam_analyze aggregate --year 2024 --model <모델>  # 자체 통계 (외부 호출 없음)
+    uv run python -m scripts.mock_exam_analyze holdout --year 2024 --model <모델>    # 홀드아웃 비교 피드백
+    uv run python -m scripts.mock_exam_analyze trend --model <모델> --trend-model <모델> --publish
+    uv run python -m scripts.mock_exam_analyze status
+
+실기고사 지정 기본값: 건국대학교 공통 실기 그룹 수시 (--university/--unit/--track/--title로 바꿈).
+보고서(JSON)는 data/mock_exam/private/reports/ 에 쓴다 (git 제외).
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import io
+import json
+import statistics
+import sys
+import time
+import uuid
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import select
+
+from app.core.config import get_settings
+from app.db.session import create_database
+from app.mock_exam_analysis import aggregate, imaging, metrics, prompts
+from app.mock_exam_analysis.gemini_vision import GeminiVisionClient
+from app.mock_exam_analysis.store import PrivateStore
+from app.mock_exam_analysis.taxonomy import BY_KEY, FEATURES
+from app.models.enums import MockExamAiPurpose
+from app.models.mock_exam import AcceptedWork, MockExamAiCall
+from app.services.mock_exam_analysis import (
+    AcceptedWorkPipeline,
+    AiCalls,
+    AnalysisError,
+    BudgetExceeded,
+    analyze_student_image,
+    exam_candidates,
+)
+
+DEFAULT_UNIT = "공통 실기 그룹 (산업·실내·패션·조형예술)"
+REPORTS = Path("data/mock_exam/private/reports")
+
+# 메트릭과 모순되는 '관찰' 판정 (존재하지 않는 특징을 만든 경우의 근사 지표 — 판정 자체는 아님)
+CONTRADICTIONS = {
+    "color.high_saturation": lambda v: v["saturation_mean"] < 0.18,
+    "comp.full_frame_occupancy": lambda v: v["content_occupancy"] < 0.45,
+    "comp.intentional_negative_space": lambda v: v["content_occupancy"] > 0.92,
+    "tone.strong_value_contrast": lambda v: v["luminance_std"] < 0.14,
+    "comp.diagonal_dynamic": lambda v: v["diagonal_share"] < 0.2,
+}
+
+
+def exam_key(args: argparse.Namespace, year: int) -> dict[str, Any]:
+    return {
+        "university_slug": args.university,
+        "unit_name": args.unit,
+        "admission_year": year,
+        "track": args.track,
+        "exam_title": args.title,
+    }
+
+
+def write_report(name: str, data: Any) -> Path:
+    REPORTS.mkdir(parents=True, exist_ok=True)
+    path = REPORTS / f"{name}.json"
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+    return path
+
+
+async def spent_line(ai: AiCalls) -> str:
+    return f"누적 추정 비용 US${await ai.spent():.4f} / 상한 US${ai.settings.mock_exam_budget_usd}"
+
+
+async def cmd_models(settings: Any, args: argparse.Namespace) -> None:
+    client = GeminiVisionClient(settings)
+    models = await client.list_models()
+    wanted = [
+        m
+        for m in models
+        if "gemini" in m["id"]
+        and not any(x in m["id"] for x in ("tts", "image", "embedding", "audio", "live"))
+    ]
+    for m in sorted(wanted, key=lambda m: m["id"]):
+        print(
+            f"{m['id']:40} in={m['input_limit']} out={m['output_limit']} thinking={m['thinking']}"
+        )
+    write_report("models", wanted)
+
+
+def perturb(jpeg: bytes) -> bytes:
+    """촬영 환경 변화 흉내: 3도 회전·약간 밝게·원근 살짝·JPEG 압축 (같은 작품, 다른 사진)."""
+    import cv2
+    import numpy as np
+    from PIL import Image
+
+    rgb = np.asarray(Image.open(io.BytesIO(jpeg)).convert("RGB"))
+    h, w = rgb.shape[:2]
+    m = cv2.getRotationMatrix2D((w / 2, h / 2), 3, 1.03)
+    rgb = cv2.warpAffine(rgb, m, (w, h), borderMode=cv2.BORDER_REPLICATE)
+    src = np.float32([[0, 0], [w, 0], [w, h], [0, h]])
+    dst = np.float32([[w * 0.02, h * 0.01], [w * 0.99, 0], [w, h], [0, h * 0.98]])
+    rgb = cv2.warpPerspective(
+        rgb, cv2.getPerspectiveTransform(src, dst), (w, h), borderMode=cv2.BORDER_REPLICATE
+    )
+    rgb = np.clip(rgb.astype(np.float32) * 1.12 + 6, 0, 255).astype(np.uint8)
+    buf = io.BytesIO()
+    Image.fromarray(rgb).save(buf, format="JPEG", quality=72)
+    return buf.getvalue()
+
+
+def _run_stats(parsed: dict[str, Any], values: dict[str, float]) -> dict[str, Any]:
+    feats = parsed["features"]
+    observed = {k for k, v in feats.items() if v["observation"] == "OBSERVED"}
+    uncertain = sum(1 for v in feats.values() if v["observation"] == "UNCERTAIN")
+    evid = [len(v["evidence"]) for v in feats.values() if v["observation"] == "OBSERVED"]
+    region = sum(
+        1 for v in feats.values() if v["observation"] == "OBSERVED" and v["region"].strip()
+    )
+    contra = [k for k, f in CONTRADICTIONS.items() if k in observed and f(values)]
+    return {
+        "observed": sorted(observed),
+        "uncertain": uncertain,
+        "evidence_chars_avg": round(statistics.fmean(evid), 1) if evid else 0,
+        "region_rate": round(region / len(observed), 3) if observed else 0,
+        "metric_contradictions": contra,
+        "new_features": [n["name"] for n in parsed["new_features"]],
+    }
+
+
+def _agreement(a: dict[str, Any], b: dict[str, Any]) -> dict[str, float]:
+    sa, sb = set(a["observed"]), set(b["observed"])
+    jac = len(sa & sb) / len(sa | sb) if sa | sb else 1.0
+    return {"jaccard_observed": round(jac, 3)}
+
+
+async def cmd_compare(pipe: AcceptedWorkPipeline, settings: Any, args: argparse.Namespace) -> None:
+    """대표 표본 소규모 비교: 모델 × (OpenCV 보조 있음/없음) × 반복. 결과는 저장하지 않는다(실험)."""
+    models = args.models.split(",")
+    sample: list[AcceptedWork] = []
+    async with pipe.sf() as s:
+        for year in args.years:
+            exam = await pipe.resolve_exam(s, exam_key(args, year))
+            works = await pipe._works(s, exam.id)
+            step = max(1, len(works) // args.sample)
+            sample += works[::step][: args.sample]
+    print(f"표본 {len(sample)}장: {[w.original_filename for w in sample]}")
+    report: dict[str, Any] = {"sample": [w.original_filename for w in sample], "configs": {}}
+    for model in models:
+        for use_metrics in (False, True):
+            name = f"{model}{'+opencv' if use_metrics else ''}"
+            runs: list[dict[str, Any]] = []
+            failures = 0
+            for w in sample:
+                async with pipe.sf() as s:
+                    work = await s.get(AcceptedWork, w.id)
+                    assert work is not None
+                    m = await pipe.metrics_for(s, work)
+                    await s.commit()
+                    values = metrics.key_values(m.metrics)
+                per = []
+                for r in range(args.repeats):
+                    try:
+                        out = await pipe.analyze_work(
+                            w.id,
+                            model,
+                            [],
+                            use_metrics=use_metrics,
+                            persist=False,
+                            label=f"cmp:{name}:r{r}",
+                        )
+                    except AnalysisError as exc:
+                        failures += 1
+                        print(f"  {name} {w.original_filename} r{r}: 실패 {exc.code}")
+                        continue
+                    resp = out["response"]
+                    st = _run_stats(out["parsed"], values) | {
+                        "latency_ms": resp.latency_ms,
+                        "input_tokens": resp.input_tokens,
+                        "output_tokens": resp.output_tokens,
+                        "cost": float(resp.cost),
+                    }
+                    per.append(st)
+                    print(
+                        f"  {name} {w.original_filename} r{r}: 관찰 {len(st['observed'])} 불확실 {st['uncertain']} "
+                        f"모순 {len(st['metric_contradictions'])} {resp.latency_ms}ms ${float(resp.cost):.4f}"
+                    )
+                runs.append(
+                    {
+                        "work": w.original_filename,
+                        "runs": per,
+                        "consistency": _agreement(per[0], per[1]) if len(per) >= 2 else None,
+                    }
+                )
+            report["configs"][name] = {"runs": runs, "failures": failures}
+            print(await spent_line(pipe.ai))
+    # 촬영 환경 변화 안정성: 표본 1장을 변형해 같은 설정으로 1회씩
+    w = sample[0]
+    async with pipe.sf() as s:
+        work = await s.get(AcceptedWork, w.id)
+        assert work is not None
+        original = pipe.store.get(work.analysis_path or work.original_path)
+    variant = perturb(original)
+    report["robustness"] = {}
+    for model in models:
+        for use_metrics in (False, True):
+            name = f"{model}{'+opencv' if use_metrics else ''}"
+            prepared = imaging.prepare(variant, max_side=settings.mock_exam_analysis_max_side)
+            values_v, _ = metrics.extract(prepared.rgb, prepared.quality)
+            kv = metrics.key_values(values_v)
+            keys = [f.key for f in FEATURES]
+            try:
+                parsed, resp = await pipe.ai.call(
+                    MockExamAiPurpose.MODEL_COMPARISON,
+                    model=model,
+                    system=prompts.SAFETY,
+                    prompt=prompts.feature_prompt([], kv if use_metrics else None),
+                    images=[prepared.jpeg()],
+                    schema=prompts.FEATURE_SCHEMA,
+                    parse=lambda d, keys=keys: prompts.parse_features(d, keys),
+                    label=f"cmp:{name}:perturbed",
+                )
+            except AnalysisError as exc:
+                report["robustness"][name] = {"error": exc.code}
+                continue
+            st = _run_stats(parsed, kv)
+            base = report["configs"][name]["runs"][0]["runs"]
+            orig = metrics.key_values(await _metrics(pipe, w.id))
+            report["robustness"][name] = {
+                "vs_original": _agreement(base[0], st) if base else None,
+                "metric_shift": {
+                    k: round(kv[k] - orig[k], 4)
+                    for k in (
+                        "saturation_mean",
+                        "luminance_std",
+                        "content_occupancy",
+                        "edge_density",
+                    )
+                },
+            }
+            print(f"  안정성 {name}: {report['robustness'][name]['vs_original']}")
+    path = write_report("model_comparison", report)
+    print(f"보고서: {path}")
+    print(await spent_line(pipe.ai))
+
+
+async def _metrics(pipe: AcceptedWorkPipeline, work_id: uuid.UUID) -> dict[str, Any]:
+    async with pipe.sf() as s:
+        work = await s.get(AcceptedWork, work_id)
+        assert work is not None
+        m = await pipe.metrics_for(s, work)
+        await s.commit()
+        return m.metrics or {}
+
+
+async def cmd_holdout(pipe: AcceptedWorkPipeline, settings: Any, args: argparse.Namespace) -> None:
+    """합격작 일부를 기준에서 빼고(메모리 집계) 그 작품을 '학생 작품 자리'에 넣어 비교 피드백을 만든다.
+    실제 학생 작품이 아니다. DB의 기준 데이터(전체 합격작)는 바꾸지 않는다."""
+    out = []
+    for year in args.years:
+        async with pipe.sf() as s:
+            exam = await pipe.resolve_exam(s, exam_key(args, year))
+            candidates = await exam_candidates(s, exam)
+            keys = list(BY_KEY) + [c["key"] for c in candidates]
+            works = await pipe.work_analyses(s, [exam.id], args.model, keys)
+            rows = {str(w.id): w for w in await pipe._works(s, exam.id)}
+        if len(works) < args.count + settings.mock_exam_common_min_works:
+            print(f"{year}: 표본 부족")
+            continue
+        held = works[-args.count :]
+        base = works[: -args.count]
+        feats_c = aggregate.exam_common(
+            base,
+            keys,
+            min_ratio=settings.mock_exam_common_min_ratio,
+            min_works=settings.mock_exam_common_min_works,
+        )
+        labels = {c["key"]: c for c in candidates}
+        feats = [
+            {
+                "key": f.key,
+                "label": BY_KEY[f.key].label if f.key in BY_KEY else labels[f.key]["label"],
+                "definition": BY_KEY[f.key].definition
+                if f.key in BY_KEY
+                else labels[f.key]["definition"],
+                "ratio": f.ratio,
+                "common": f.common,
+                "examples": f.evidence[:3],
+            }
+            for f in feats_c
+        ]
+        dists = aggregate.metric_distributions(base)
+        for h in held:
+            work = rows[h.work_id]
+            image = pipe.store.get(work.original_path)
+            started = time.monotonic()
+            try:
+                r = await analyze_student_image(
+                    pipe.ai,
+                    settings,
+                    image,
+                    exam.id,
+                    feats,
+                    dists,
+                    candidates,
+                    label=f"holdout:{year}:{work.original_filename}",
+                )
+            except AnalysisError as exc:
+                print(f"  {year} {work.original_filename}: 실패 {exc.code}")
+                continue
+            print(
+                f"\n=== {year} 홀드아웃 {work.original_filename} (기준 {len(base)}장, {int((time.monotonic() - started) * 1000)}ms) ==="
+            )
+            for k in ("common_traits", "similarities", "differences", "suggestions"):
+                print(f"[{k}] {r['feedback'][k]}")
+            out.append(
+                {
+                    "year": year,
+                    "work": work.original_filename,
+                    "reference_works": len(base),
+                    "comparison": r["comparison"],
+                    "feedback": r["feedback"],
+                    "latency_ms": r["latency_ms"],
+                }
+            )
+    path = write_report("holdout", out)
+    print(f"\n보고서: {path}")
+    print(await spent_line(pipe.ai))
+
+
+async def cmd_status(pipe: AcceptedWorkPipeline, args: argparse.Namespace) -> None:
+    async with pipe.sf() as s:
+        works = (
+            (await s.execute(select(AcceptedWork).order_by(AcceptedWork.original_filename)))
+            .scalars()
+            .all()
+        )
+        for w in works:
+            print(
+                f"{w.original_filename:16} {w.status.value:8} {w.rights_status.value:11} {w.analysis_status.value:10} {w.analysis_error or ''} {w.exclusion_reason or ''}"
+            )
+        calls = (await s.execute(select(MockExamAiCall))).scalars().all()
+    total = sum((c.estimated_cost_usd for c in calls), Decimal(0))
+    print(
+        f"외부 AI 호출 {len(calls)}회, 입력 {sum(c.input_tokens for c in calls)} / 출력 {sum(c.output_tokens for c in calls)} 토큰, 추정 US${total:.4f}"
+    )
+
+
+async def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--university", default="konkuk")
+    parser.add_argument("--unit", default=DEFAULT_UNIT)
+    parser.add_argument("--track", default="EARLY")
+    parser.add_argument("--title", default="수시 공통 실기")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("models")
+    p = sub.add_parser("register")
+    p.add_argument("manifest", type=Path)
+    for name in ("metrics", "analyze", "aggregate", "holdout"):
+        p = sub.add_parser(name)
+        p.add_argument("--year", type=int, action="append", dest="years", required=True)
+        if name != "metrics":
+            p.add_argument("--model", required=True)
+        if name == "analyze":
+            p.add_argument("--discover-model", default=None)
+            p.add_argument("--limit", type=int, default=None)
+            p.add_argument("--no-retry-failed", action="store_true")
+        if name == "holdout":
+            p.add_argument("--count", type=int, default=2)
+    p = sub.add_parser("compare-models")
+    p.add_argument("--models", required=True)
+    p.add_argument("--year", type=int, action="append", dest="years", default=None)
+    p.add_argument("--sample", type=int, default=2, help="학년도당 표본 수")
+    p.add_argument("--repeats", type=int, default=2)
+    p = sub.add_parser("trend")
+    p.add_argument("--model", required=True)
+    p.add_argument("--trend-model", required=True)
+    p.add_argument("--publish", action="store_true")
+    p.add_argument("--basis", default="건국대학교 글로컬캠퍼스 2024·2025학년도 수시 합격작")
+    sub.add_parser("status")
+    args = parser.parse_args()
+    if getattr(args, "years", None) is None and args.cmd == "compare-models":
+        args.years = [2024, 2025]
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+
+    settings = get_settings()
+    if settings.is_deployed:
+        print("운영·스테이징 환경에서는 실행하지 않는다 (APP_ENV 확인)", file=sys.stderr)
+        return 2
+    database = create_database(settings)
+    if database is None:
+        print("DATABASE_URL is not set", file=sys.stderr)
+        return 2
+    vision = GeminiVisionClient(settings) if settings.gemini_configured else None
+    pipe = AcceptedWorkPipeline(
+        database.session_factory, settings, PrivateStore(settings.mock_exam_private_dir), vision
+    )
+    try:
+        if args.cmd == "models":
+            await cmd_models(settings, args)
+        elif args.cmd == "register":
+            stats = await pipe.register(
+                json.loads(args.manifest.read_text(encoding="utf-8")), args.manifest.parent
+            )
+            print(stats)
+        elif args.cmd == "metrics":
+            for year in args.years:
+                async with pipe.sf() as s:
+                    exam = await pipe.resolve_exam(s, exam_key(args, year))
+                started = time.monotonic()
+                n = await pipe.run_metrics(exam.id)
+                print(f"{year}: OpenCV 지표 {n}장, {time.monotonic() - started:.1f}s")
+        elif args.cmd == "analyze":
+            for year in args.years:
+                async with pipe.sf() as s:
+                    exam = await pipe.resolve_exam(s, exam_key(args, year))
+                cands = await pipe.discover(exam.id, args.discover_model or args.model)
+                print(f"{year}: 공통 후보 {[c['label'] for c in cands]}")
+                stats = await pipe.analyze_exam(
+                    exam.id, args.model, retry_failed=not args.no_retry_failed, limit=args.limit
+                )
+                print(f"{year}: {stats}")
+                print(await spent_line(pipe.ai))
+        elif args.cmd == "aggregate":
+            for year in args.years:
+                async with pipe.sf() as s:
+                    exam = await pipe.resolve_exam(s, exam_key(args, year))
+                feats = await pipe.aggregate_exam(exam.id, args.model)
+                common = [f for f in feats if f.common]
+                print(f"{year}: 유효 {feats[0].valid}장, 공통 특징 {len(common)}개")
+                for f in feats:
+                    print(
+                        f"  {'★' if f.common else ' '} {f.key:36} {f.observed}/{f.valid} (불확실 {f.uncertain})"
+                    )
+                write_report(f"exam_{year}", [f.__dict__ for f in feats])
+        elif args.cmd == "compare-models":
+            await cmd_compare(pipe, settings, args)
+        elif args.cmd == "holdout":
+            await cmd_holdout(pipe, settings, args)
+        elif args.cmd == "trend":
+            result = await pipe.build_trend(
+                args.university,
+                args.unit,
+                args.model,
+                args.trend_model,
+                basis=args.basis,
+                publish=args.publish,
+            )
+            write_report("trend", result)
+            print(json.dumps(result["summary"], ensure_ascii=False))
+            print(f"두 학년도 공통: {[e['key'] for e in result['stats']['both']]}")
+            print(
+                f"학년도별만: { {y: [e['key'] for e in v] for y, v in result['stats']['year_only'].items()} }"
+            )
+        elif args.cmd == "status":
+            await cmd_status(pipe, args)
+    except BudgetExceeded:
+        print("예산 상한에 닿아 멈췄다 (MOCK_EXAM_BUDGET_USD)", file=sys.stderr)
+        return 3
+    except AnalysisError as exc:
+        print(f"분석 오류: {exc.code} {exc}", file=sys.stderr)
+        return 1
+    finally:
+        await database.dispose()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(asyncio.run(main()))

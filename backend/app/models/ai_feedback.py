@@ -165,6 +165,12 @@ class AiProcessingJob(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             unique=True,
             postgresql_where=text("status IN ('QUEUED', 'RUNNING') AND revision_id IS NOT NULL"),
         ),
+        # v1.5 실기 모의고사 비교 분석: 작품 + 중복 방지 키(응시·사진·분석 버전) 필수
+        CheckConstraint(
+            "job_type <> 'MOCK_EXAM_ANALYZE'"
+            " OR (artwork_id IS NOT NULL AND dedupe_key IS NOT NULL)",
+            name="mock_exam_job_has_target",
+        ),
         CheckConstraint("attempts >= 0 AND attempts <= max_attempts", name="attempts_range"),
         CheckConstraint(
             "status <> 'RUNNING' OR (lease_expires_at IS NOT NULL AND locked_by IS NOT NULL)",

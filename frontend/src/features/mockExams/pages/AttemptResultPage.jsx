@@ -11,6 +11,7 @@ import { formatDurationSeconds } from '../../artworks/exam'
 import { useAsync } from '../../../hooks/useAsync'
 import { toErrorMessage } from '../../../utils/errorMessages'
 import { getAttempt } from '../api'
+import ComparisonPanel from '../components/ComparisonPanel'
 import { StatusBadge, UniversityLogo } from '../components/parts'
 import { examYearTrack, formatLimit, stagePhotos, universityName } from '../view'
 import styles from '../MockExam.module.css'
@@ -21,7 +22,7 @@ async function loadResult(attemptId) {
   return { attempt, artwork }
 }
 
-/** 제출 완료 (/mock-exams/attempts/:attemptId/result). 가짜 분석·점수 없이 '준비 중'만 */
+/** 제출 완료 (/mock-exams/attempts/:attemptId/result). v1.5: 합격작 비교 분석 요청·결과 (점수 없음) */
 export default function AttemptResultPage() {
   const { attemptId } = useParams()
   const navigate = useNavigate()
@@ -59,7 +60,7 @@ export default function AttemptResultPage() {
             <span className={styles.uniText}>
               <span className={styles.uniName}>{universityName(attempt.university)}</span>
               <span className={styles.uniSub}>
-                {attempt.unit_name} · {examYearTrack(attempt)}
+                {attempt.department_name ?? attempt.unit_name} · {examYearTrack(attempt)}
               </span>
             </span>
           </span>
@@ -108,21 +109,7 @@ export default function AttemptResultPage() {
           </ul>
         </Card>
 
-        <Card className={styles.section} aria-labelledby="compare-title">
-          <h2 id="compare-title" className={styles.heading}>
-            합격작 비교 분석
-          </h2>
-          <p className={styles.muted}>
-            합격작 비교 분석은 준비 중이에요. 기능이 열리면 이 실기고사의 합격작과 내 작품을 비교해
-            아래 내용을 글로 알려 드릴게요.
-          </p>
-          <ul className={styles.analysisList}>
-            <li>합격작들의 공통적인 특징</li>
-            <li>내 작품과의 공통점</li>
-            <li>내 작품과의 차이점</li>
-            <li>구체적인 개선 방향</li>
-          </ul>
-        </Card>
+        <ComparisonPanel attempt={attempt} onChanged={reload} />
 
         <div className={styles.buttons}>
           <Button variant="soft" onClick={() => navigate('/mock-exams')}>
