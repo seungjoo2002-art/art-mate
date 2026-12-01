@@ -163,6 +163,9 @@ describe('v1.5 합격작 비교 분석 상태', () => {
     expect(failed.text).toContain('사진')
     expect(analysisView(st('READY')).tone).toBe('ready')
     expect(analysisView(st('STALE', { reason: 'FINAL_PHOTO_CHANGED' })).text).toContain('바뀌어')
+    // 무료 시연 환경: 학생 작품은 보내지 않음 / 할당량 소진
+    expect(analysisView(st('FAILED', { reason: 'FREE_TIER_STUDENT_BLOCKED' })).text).toContain('보내지 않아요')
+    expect(analysisView(st('FAILED', { reason: 'AI_QUOTA_EXHAUSTED', can_request: true })).text).toContain('내일')
   })
 
   it('학생 화면 문구에 점수·수치가 없다', () => {

@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 import uuid
@@ -24,7 +25,7 @@ from collections.abc import Callable
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, true
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core import timezone as clock
@@ -72,6 +73,20 @@ class BudgetExceeded(Exception):
     pass
 
 
+class QuotaExhausted(Exception):
+    """무료 할당량(하루 한도 등)이 끝남 → 멈추고 다음 실행에서 이어 간다 (유료로 바꾸지 않음)."""
+
+    def __init__(self, model: str, quota_id: str | None, retry_after: float | None) -> None:
+        super().__init__(f"{model}: {quota_id} (retry after {retry_after}s)")
+        self.model = model
+        self.quota_id = quota_id
+        self.retry_after = retry_after
+
+
+SHORT_WAIT_SECONDS = 90  # 이보다 짧은 retryDelay(분당 한도)는 기다렸다가 다시 시도
+MAX_WAITS = 4
+
+
 class AnalysisError(Exception):
     def __init__(self, code: str, message: str, *, retryable: bool = False) -> None:
         super().__init__(message)
@@ -101,6 +116,22 @@ class AiCalls:
         self.session_factory = session_factory
         self.settings = settings
         self.vision = vision
+        self._last_call = 0.0
+
+    @property
+    def free_tier(self) -> bool:
+        return self.settings.mock_exam_gemini_tier == "free"
+
+    def _cost(self, model: str, input_tokens: int, output_tokens: int) -> Decimal:
+        # 무료 할당량은 실제 청구가 없다 (같은 토큰의 유료 환산은 보고서에서 따로 계산)
+        return Decimal(0) if self.free_tier else estimate_cost(model, input_tokens, output_tokens)
+
+    async def _throttle(self) -> None:
+        gap = self.settings.mock_exam_min_call_interval_seconds
+        wait = self._last_call + gap - time.monotonic()
+        if wait > 0:
+            await asyncio.sleep(wait)
+        self._last_call = time.monotonic()
 
     async def spent(self) -> Decimal:
         async with self.session_factory() as s:
@@ -135,9 +166,13 @@ class AiCalls:
         if self.vision is None:
             raise AnalysisError("AI_NOT_CONFIGURED", "Gemini is not configured")
         last: Exception | None = None
-        for _ in range(retries + 1):
+        waits = 0
+        attempt = 0
+        while attempt <= retries:
+            attempt += 1
             if await self.spent() >= Decimal(str(self.settings.mock_exam_budget_usd)):
                 raise BudgetExceeded("AI budget used up")
+            await self._throttle()
             ids = {
                 "exam_id": exam_id,
                 "accepted_work_id": accepted_work_id,
@@ -162,11 +197,30 @@ class AiCalls:
                     input_tokens=exc.input_tokens,
                     output_tokens=exc.output_tokens,
                     latency_ms=int((time.monotonic() - started) * 1000),
-                    estimated_cost_usd=estimate_cost(model, exc.input_tokens, exc.output_tokens),
+                    estimated_cost_usd=self._cost(model, exc.input_tokens, exc.output_tokens),
                     label=label,
                     **ids,
                 )
                 last = exc
+                if exc.code == "LLM_RATE_LIMITED":
+                    retry_after = getattr(exc, "retry_after", None)
+                    if (
+                        retry_after is not None
+                        and retry_after <= SHORT_WAIT_SECONDS
+                        and waits < MAX_WAITS
+                    ):
+                        waits += 1
+                        attempt -= 1  # 분당 한도 대기는 재시도 횟수로 세지 않음
+                        await asyncio.sleep(retry_after + 2)
+                        continue
+                    raise QuotaExhausted(
+                        model, getattr(exc, "quota_id", None), retry_after
+                    ) from None
+                if exc.code == "LLM_UNAVAILABLE" and waits < MAX_WAITS:
+                    waits += 1
+                    attempt -= 1  # 일시적 과부하(503): 점점 길게 기다렸다가 다시
+                    await asyncio.sleep(20 * waits)
+                    continue
                 if not exc.retryable:
                     break
                 continue
@@ -181,7 +235,7 @@ class AiCalls:
                     input_tokens=resp.input_tokens,
                     output_tokens=resp.output_tokens,
                     latency_ms=resp.latency_ms,
-                    estimated_cost_usd=resp.cost,
+                    estimated_cost_usd=self._cost(model, resp.input_tokens, resp.output_tokens),
                     label=label,
                     **ids,
                 )
@@ -194,7 +248,7 @@ class AiCalls:
                 input_tokens=resp.input_tokens,
                 output_tokens=resp.output_tokens,
                 latency_ms=resp.latency_ms,
-                estimated_cost_usd=resp.cost,
+                estimated_cost_usd=self._cost(model, resp.input_tokens, resp.output_tokens),
                 label=label,
                 **ids,
             )
@@ -296,6 +350,9 @@ class AcceptedWorkPipeline:
                     prepared = imaging.prepare(
                         data, max_side=self.settings.mock_exam_analysis_max_side, caption_band=band
                     )
+                    # 중복·일치 확인용 해시는 캡션을 자르지 않은 전체 이미지로 (학생 업로드와 같은
+                    # 기준)
+                    full_hash = imaging.prepare(data, max_side=800).dhash
                 except imaging.ImageInvalid as exc:
                     raise AnalysisError(exc.code, f"{item['file']}: {exc}") from None
                 others = (
@@ -315,7 +372,7 @@ class AcceptedWorkPipeline:
                         o
                         for o in others
                         if o.perceptual_hash
-                        and imaging.near_duplicate(o.perceptual_hash, prepared.dhash)
+                        and imaging.near_duplicate(o.perceptual_hash, full_hash)
                     ),
                     None,
                 )
@@ -355,7 +412,8 @@ class AcceptedWorkPipeline:
                         source_campus=item.get("source_campus"),
                         source_caption=item.get("source_caption"),
                         original_filename=Path(item["file"]).name,
-                        perceptual_hash=prepared.dhash,
+                        perceptual_hash=full_hash,
+                        free_tier_allowed=bool(item.get("free_tier_allowed", False)),
                         rights_status=rights,
                         rights_checked_at=clock.utc_now()
                         if rights == RightsStatus.CONFIRMED
@@ -377,6 +435,10 @@ class AcceptedWorkPipeline:
                         AcceptedWork.exam_id == exam_id,
                         AcceptedWork.status == AcceptedWorkStatus.ACTIVE,
                         AcceptedWork.rights_status == RightsStatus.CONFIRMED,
+                        # 무료 등급: 입력이 Google 제품 개선에 쓰일 수 있음 → 운영자가 허용한 작품만
+                        AcceptedWork.free_tier_allowed
+                        if self.settings.mock_exam_gemini_tier == "free"
+                        else true(),
                     )
                     .order_by(AcceptedWork.original_filename, AcceptedWork.created_at)
                 )
@@ -1121,12 +1183,29 @@ class StudentAnalysis:
             s.add(row)
             await s.commit()
             analysis_id = row.id
+        if self.settings.mock_exam_gemini_tier == "free" and not await self._permitted_demo_image(
+            image
+        ):
+            # 무료 등급에서는 실제 학생(대부분 미성년자) 작품을 보내지 않는다. 사용 허용된 합격작
+            # 이미지
+            # (시연용 업로드)만 통과 — 내용(지각 해시)으로 판정하므로 다른 사진은 보낼 수 없다
+            async with self.sf() as s:
+                row = await s.get(MockExamInternalAnalysis, analysis_id)
+                assert row is not None
+                row.status = AnalysisRunStatus.FAILED
+                row.error_code = "FREE_TIER_STUDENT_BLOCKED"
+                await s.commit()
+            raise AnalysisError("FREE_TIER_STUDENT_BLOCKED", "Free tier: student work is not sent")
         try:
             return await self._run(
                 analysis_id, attempt_id, photo_id, exam, image, feats, dists, candidates
             )
-        except (AnalysisError, BudgetExceeded, imaging.ImageInvalid) as exc:
-            code = getattr(exc, "code", "AI_BUDGET_EXCEEDED")
+        except (AnalysisError, BudgetExceeded, QuotaExhausted, imaging.ImageInvalid) as exc:
+            code = (
+                "AI_QUOTA_EXHAUSTED"
+                if isinstance(exc, QuotaExhausted)
+                else getattr(exc, "code", "AI_BUDGET_EXCEEDED")
+            )
             async with self.sf() as s:
                 row = await s.get(MockExamInternalAnalysis, analysis_id)
                 assert row is not None
@@ -1135,9 +1214,32 @@ class StudentAnalysis:
                 await s.commit()
             if isinstance(exc, BudgetExceeded):
                 raise AnalysisError("AI_BUDGET_EXCEEDED", "The AI budget is used up") from None
+            if isinstance(exc, QuotaExhausted):
+                raise AnalysisError("AI_QUOTA_EXHAUSTED", "Free AI quota is used up") from None
             if isinstance(exc, imaging.ImageInvalid):
                 raise AnalysisError(exc.code, str(exc)) from None
             raise
+
+    async def _permitted_demo_image(self, image: bytes) -> bool:
+        try:
+            dh = imaging.prepare(image, max_side=800).dhash
+        except imaging.ImageInvalid:
+            return False
+        async with self.sf() as s:
+            hashes = (
+                (
+                    await s.execute(
+                        select(AcceptedWork.perceptual_hash).where(
+                            AcceptedWork.free_tier_allowed,
+                            AcceptedWork.rights_status == RightsStatus.CONFIRMED,
+                            AcceptedWork.perceptual_hash.isnot(None),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+        return any(imaging.near_duplicate(h, dh, threshold=8) for h in hashes)
 
     async def _run(
         self,

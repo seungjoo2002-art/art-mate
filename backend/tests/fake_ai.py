@@ -198,6 +198,7 @@ class FakeVision:
     observe: dict[str, Any] = field(default_factory=dict)
     feedback_outcomes: list[dict[str, Any]] = field(default_factory=list)
     fail_codes: list[str] = field(default_factory=list)
+    rate_limits: list[float] = field(default_factory=list)  # 429의 retry_after (초)
     calls: list[dict[str, Any]] = field(default_factory=list)
 
     async def generate(self, *, model, system, prompt, images, schema, temperature=0.2):  # type: ignore[no-untyped-def]
@@ -211,6 +212,12 @@ class FakeVision:
         self.calls.append(
             {"model": model, "schema": schema, "images": len(images), "prompt": prompt}
         )
+        if self.rate_limits:
+            # 무료 할당량 흉내: 짧은 retry = 분당 한도, 긴 retry = 하루 한도
+            err = LlmError("LLM_RATE_LIMITED", "fake 429", retryable=True)
+            err.retry_after = self.rate_limits.pop(0)  # type: ignore[attr-defined]
+            err.quota_id = "GenerateRequestsPerDayPerProjectPerModel-FreeTier"  # type: ignore[attr-defined]
+            raise err
         if self.fail_codes:
             raise LlmError(self.fail_codes.pop(0), "fake failure", retryable=False)
         digest = hashlib.sha256(images[0]).hexdigest() if images else ""

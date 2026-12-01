@@ -301,6 +301,13 @@ class Settings(BaseSettings):
     mock_exam_feedback_model: str = Field(default="", pattern=r"^[a-z0-9.-]*$")
     mock_exam_trend_model: str = Field(default="", pattern=r"^[a-z0-9.-]*$")
     mock_exam_gemini_timeout_seconds: float = Field(default=180.0, gt=0, le=600)
+    # Gemini 키 등급. free(무료 할당량): 입력이 Google 제품 개선에 쓰일 수 있어 free_tier_allowed
+    # 합격작만 보내고
+    # 실제 학생 작품은 보내지 않는다. 할당량이 끝나면 멈추고(유료로 바꾸지 않음) 다음 실행에서 이어
+    # 간다
+    mock_exam_gemini_tier: Literal["free", "paid"] = "paid"
+    # 호출 사이 최소 간격 (초, 무료 등급 분당 한도 대응)
+    mock_exam_min_call_interval_seconds: float = Field(default=0.0, ge=0, le=120)
     mock_exam_max_output_tokens: int = Field(default=12000, ge=1024, le=65536)
     # 공통 특징 기준 (검증된 합격 기준이 아니라 초기 설정값): 관찰 비율·최소 관찰 작품 수
     mock_exam_common_min_ratio: float = Field(default=0.6, gt=0, le=1)

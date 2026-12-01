@@ -139,6 +139,9 @@ const REASON_TEXT = {
   AI_BUDGET_EXCEEDED: '지금은 분석 요청이 많아 잠시 후 다시 시도해 주세요.',
   IMAGE_QUALITY: '사진이 흐리거나 너무 어둡거나 밝아요. 작품 전체를 밝은 곳에서 다시 찍어 올려 주세요.',
   SOURCE_URL_EXPIRED: '사진을 가져오지 못했어요. 다시 요청해 주세요.',
+  FREE_TIER_STUDENT_BLOCKED:
+    '지금은 시연 환경(무료 AI)이라 학생 작품을 외부 AI로 보내지 않아요. 정식 서비스가 열리면 분석을 받을 수 있어요.',
+  AI_QUOTA_EXHAUSTED: '오늘 사용할 수 있는 AI 분석량을 모두 썼어요. 내일 다시 시도해 주세요.',
 }
 
 /**

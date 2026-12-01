@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import json
 import logging
 import time
@@ -60,6 +61,26 @@ class VisionResponse:
     @property
     def cost(self) -> Decimal:
         return estimate_cost(self.model, self.input_tokens, self.output_tokens)
+
+
+def _rate_limited(response: httpx.Response) -> LlmError:
+    """429: 다시 시도해도 되는 시각(retryDelay)과 할당량 종류(quotaId)를 붙인다.
+
+    분당 한도(짧게 기다리면 됨)와 하루 한도(다음 날 이어서)를 구분하는 데 쓴다."""
+    err = LlmError("LLM_RATE_LIMITED", "Gemini rate limit", retryable=True)
+    err.retry_after = None  # type: ignore[attr-defined]
+    err.quota_id = None  # type: ignore[attr-defined]
+    try:
+        details = (response.json().get("error") or {}).get("details") or []
+    except ValueError:
+        details = []
+    for d in details:
+        if d.get("@type", "").endswith("RetryInfo") and d.get("retryDelay"):
+            with contextlib.suppress(ValueError):
+                err.retry_after = float(str(d["retryDelay"]).rstrip("s"))  # type: ignore[attr-defined]
+        for v in d.get("violations") or []:
+            err.quota_id = err.quota_id or v.get("quotaId")  # type: ignore[attr-defined]
+    return err
 
 
 class VisionLlm(Protocol):
@@ -161,7 +182,7 @@ class GeminiVisionClient:
         if status >= 400:
             logger.warning("gemini vision error", extra={"status": status, "model": model})
             if status == 429:
-                raise LlmError("LLM_RATE_LIMITED", "Gemini rate limit", retryable=True)
+                raise _rate_limited(response)
             if status >= 500:
                 raise LlmError("LLM_UNAVAILABLE", f"Gemini responded {status}", retryable=True)
             if status in (401, 403):

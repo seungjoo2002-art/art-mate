@@ -302,6 +302,9 @@ class AcceptedWork(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         server_default=RightsStatus.UNCONFIRMED.value,
     )
     rights_checked_at: Mapped[datetime | None]
+    # 무료 등급 Gemini(입력이 Google 제품 개선·사람 검토에 쓰일 수 있음)로 보내도 된다고 운영자가
+    # 확인
+    free_tier_allowed: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
     exclusion_reason: Mapped[str | None] = mapped_column(String(300))
     analysis_status: Mapped[AnalysisRunStatus] = mapped_column(
         enum_column(AnalysisRunStatus, "analysis_status"),

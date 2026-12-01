@@ -92,6 +92,11 @@ def upgrade() -> None:
         ("analysis_error", sa.String(300)),
     ):
         op.add_column("accepted_works", sa.Column(name, column_type, nullable=True))
+    # 무료 등급 Gemini(입력이 Google 제품 개선에 쓰일 수 있음)로 보내도 되는 작품인지 (운영자 확인)
+    op.add_column(
+        "accepted_works",
+        sa.Column("free_tier_allowed", sa.Boolean(), server_default=sa.false(), nullable=False),
+    )
     _add_enum("accepted_works", "rights_status", "('CONFIRMED', 'UNCONFIRMED')", "UNCONFIRMED")
     _add_enum(
         "accepted_works",
@@ -249,6 +254,7 @@ def downgrade() -> None:
     for name in ("related_metrics", "region", "observation"):
         op.drop_column("accepted_work_features", name)
     for name in (
+        "free_tier_allowed",
         "analysis_status",
         "rights_status",
         "analysis_error",

@@ -44,6 +44,7 @@ from app.services.mock_exam_analysis import (
     AiCalls,
     AnalysisError,
     BudgetExceeded,
+    QuotaExhausted,
     analyze_student_image,
     exam_candidates,
 )
@@ -80,6 +81,73 @@ def write_report(name: str, data: Any) -> Path:
 
 async def spent_line(ai: AiCalls) -> str:
     return f"누적 추정 비용 US${await ai.spent():.4f} / 상한 US${ai.settings.mock_exam_budget_usd}"
+
+
+QUOTA_PROBE_MODELS = (
+    "gemini-3.8-flash",
+    "gemini-3.7-flash",
+    "gemini-3.6-flash",
+    "gemini-3.5-flash",
+    "gemini-3-flash-preview",
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+    "gemini-3.1-pro-preview",
+    "gemini-2.5-pro",
+    "gemini-4-hydrogen",
+)
+
+
+async def cmd_quota(settings: Any, args: argparse.Namespace) -> None:
+    """모델마다 아주 짧은 글 요청 1번으로 지금 쓸 수 있는지 확인 (무료 할당량 1회씩 소모, 이미지 없음).
+    남은 할당량 숫자는 API로 알 수 없다 (AI Studio에서만 표시) → 사용 가능/소진(다시 열리는 시각)만 기록."""
+    import httpx
+
+    key = settings.gemini_api_key.get_secret_value()
+    base = str(settings.gemini_api_base).rstrip("/")
+    rows = []
+    async with httpx.AsyncClient(timeout=60) as client:
+        for model in args.models.split(",") if args.models else QUOTA_PROBE_MODELS:
+            try:
+                r = await client.post(
+                    f"{base}/models/{model}:generateContent",
+                    headers={"x-goog-api-key": key},
+                    json={
+                        "contents": [{"parts": [{"text": "OK라고만 답해."}]}],
+                        "generationConfig": {"maxOutputTokens": 16},
+                    },
+                )
+            except httpx.HTTPError as exc:
+                rows.append({"model": model, "state": f"TIMEOUT:{type(exc).__name__}"})
+                print(f"{model:28} TIMEOUT")
+                continue
+            row: dict[str, Any] = {"model": model, "http": r.status_code}
+            try:
+                body = r.json()
+            except ValueError:
+                body = {}
+            err = body.get("error") or {}
+            if r.status_code == 200:
+                row["state"] = "AVAILABLE"
+            elif r.status_code == 429:
+                row["state"] = "QUOTA_EXHAUSTED"
+                for d in err.get("details") or []:
+                    if d.get("@type", "").endswith("RetryInfo"):
+                        row["retry_after"] = d.get("retryDelay")
+                    for v in d.get("violations") or []:
+                        row.setdefault("quota_ids", []).append(v.get("quotaId"))
+            elif r.status_code == 404:
+                row["state"] = "NOT_FOUND"
+            elif r.status_code == 503:
+                row["state"] = "OVERLOADED"
+            else:
+                row["state"] = f"ERROR:{err.get('status')}"
+            rows.append(row)
+            print(
+                f"{model:28} {row['state']:16} {row.get('retry_after') or ''} {','.join(q for q in row.get('quota_ids', []) if q)[:90]}"
+            )
+    write_report("quota", {"checked_at": time.strftime("%Y-%m-%d %H:%M:%S"), "models": rows})
 
 
 async def cmd_models(settings: Any, args: argparse.Namespace) -> None:
@@ -183,6 +251,13 @@ async def cmd_compare(pipe: AcceptedWorkPipeline, settings: Any, args: argparse.
                         failures += 1
                         print(f"  {name} {w.original_filename} r{r}: 실패 {exc.code}")
                         continue
+                    except QuotaExhausted as exc:
+                        report.setdefault("quota_exhausted", {})[name] = {
+                            "quota_id": exc.quota_id,
+                            "retry_after_s": exc.retry_after,
+                        }
+                        print(f"  {name}: 무료 할당량 소진 → 이 설정은 건너뜀 (다시 열리면 재실행)")
+                        break
                     resp = out["response"]
                     st = _run_stats(out["parsed"], values) | {
                         "latency_ms": resp.latency_ms,
@@ -219,6 +294,8 @@ async def cmd_compare(pipe: AcceptedWorkPipeline, settings: Any, args: argparse.
             values_v, _ = metrics.extract(prepared.rgb, prepared.quality)
             kv = metrics.key_values(values_v)
             keys = [f.key for f in FEATURES]
+            if name in report.get("quota_exhausted", {}) or not report["configs"][name]["runs"]:
+                continue
             try:
                 parsed, resp = await pipe.ai.call(
                     MockExamAiPurpose.MODEL_COMPARISON,
@@ -230,11 +307,11 @@ async def cmd_compare(pipe: AcceptedWorkPipeline, settings: Any, args: argparse.
                     parse=lambda d, keys=keys: prompts.parse_features(d, keys),
                     label=f"cmp:{name}:perturbed",
                 )
-            except AnalysisError as exc:
-                report["robustness"][name] = {"error": exc.code}
+            except (AnalysisError, QuotaExhausted) as exc:
+                report["robustness"][name] = {"error": getattr(exc, "code", "QUOTA_EXHAUSTED")}
                 continue
             st = _run_stats(parsed, kv)
-            base = report["configs"][name]["runs"][0]["runs"]
+            base = next((r["runs"] for r in report["configs"][name]["runs"] if r["runs"]), [])
             orig = metrics.key_values(await _metrics(pipe, w.id))
             report["robustness"][name] = {
                 "vs_original": _agreement(base[0], st) if base else None,
@@ -364,6 +441,8 @@ async def main() -> int:
     parser.add_argument("--title", default="수시 공통 실기")
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("models")
+    p = sub.add_parser("quota")
+    p.add_argument("--models", default=None, help="쉼표 구분 (기본: 주요 Flash·Flash-Lite·Pro)")
     p = sub.add_parser("register")
     p.add_argument("manifest", type=Path)
     for name in ("metrics", "analyze", "aggregate", "holdout"):
@@ -395,6 +474,10 @@ async def main() -> int:
         sys.stdout.reconfigure(encoding="utf-8")
 
     settings = get_settings()
+    if settings.mock_exam_gemini_tier == "free":
+        print(
+            "Gemini 무료 등급: free_tier_allowed 합격작만 보내고, 할당량이 끝나면 멈춘다 (비용 기록 0)."
+        )
     if settings.is_deployed:
         print("운영·스테이징 환경에서는 실행하지 않는다 (APP_ENV 확인)", file=sys.stderr)
         return 2
@@ -409,6 +492,8 @@ async def main() -> int:
     try:
         if args.cmd == "models":
             await cmd_models(settings, args)
+        elif args.cmd == "quota":
+            await cmd_quota(settings, args)
         elif args.cmd == "register":
             stats = await pipe.register(
                 json.loads(args.manifest.read_text(encoding="utf-8")), args.manifest.parent
@@ -465,6 +550,14 @@ async def main() -> int:
             )
         elif args.cmd == "status":
             await cmd_status(pipe, args)
+    except QuotaExhausted as exc:
+        print(
+            f"무료 할당량 소진으로 멈췄다: {exc.model} {exc.quota_id} (다시 시도 가능: {exc.retry_after}s 후). "
+            "유료 호출로 바꾸지 않는다. 분석된 작품은 저장됐으니 같은 명령을 다시 실행하면 이어서 진행한다 "
+            "(하루 한도는 태평양 시간 자정 = 한국 17시에 초기화).",
+            file=sys.stderr,
+        )
+        return 4
     except BudgetExceeded:
         print("예산 상한에 닿아 멈췄다 (MOCK_EXAM_BUDGET_USD)", file=sys.stderr)
         return 3

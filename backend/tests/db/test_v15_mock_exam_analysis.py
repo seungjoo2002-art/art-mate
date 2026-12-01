@@ -702,3 +702,111 @@ async def test_admin_overview_internal_only(  # type: ignore[no-untyped-def]
         )
     ).json()
     assert len(internal["works"]) == 5 and internal["works"][0]["rights_status"] == "CONFIRMED"
+
+
+# ============================================================================ 무료 등급 (Free Tier)
+
+
+async def test_free_tier_sends_only_allowed_works_and_resumes_after_quota(  # type: ignore[no-untyped-def]
+    app, client, actors, catalog, tmp_path, monkeypatch
+) -> None:
+    import asyncio as _asyncio
+
+    from app.services.mock_exam_analysis import QuotaExhausted
+
+    slept: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    monkeypatch.setattr(_asyncio, "sleep", fake_sleep)
+    settings = _settings(
+        app, mock_exam_gemini_tier="free", mock_exam_private_dir=str(tmp_path / "store")
+    )
+    items = []
+    for i, allowed in enumerate([True, True, True, False]):
+        (tmp_path / f"w{i}.png").write_bytes(_art(200 + i))
+        items.append(
+            {
+                "exam": {
+                    "university_slug": "konkuk",
+                    "unit_name": UNIT,
+                    "admission_year": 2024,
+                    "track": "EARLY",
+                    "exam_title": "수시 공통 실기",
+                },
+                "file": f"w{i}.png",
+                "source": "t",
+                "usage_rights": "t",
+                "rights_status": "CONFIRMED",
+                "free_tier_allowed": allowed,
+                "caption_band": False,
+            }
+        )
+    # 첫 작품 뒤 하루 한도(긴 retry) → 멈춤
+    vision = FakeVision(rate_limits=[])
+    pipe = AcceptedWorkPipeline(
+        app.state.database.session_factory,
+        settings,
+        PrivateStore(tmp_path / "store"),
+        vision,
+        log=lambda _: None,
+    )
+    await pipe.register({"accepted_works": items}, tmp_path)
+    async with app.state.database.session_factory() as s:
+        exam = await pipe.resolve_exam(s, items[0]["exam"])
+        works = await pipe._works(s, exam.id)
+    assert len(works) == 3  # free_tier_allowed=false 작품은 무료 등급으로 보내지 않음
+
+    candidates: list = []
+    await pipe.analyze_work(works[0].id, "m", candidates)
+    # 분당 한도(짧은 retry)는 기다렸다 다시 → 성공
+    vision.rate_limits = [20.0]
+    await pipe.analyze_work(works[1].id, "m", candidates)
+    assert 22.0 in slept
+    # 하루 한도(긴 retry) → QuotaExhausted로 멈춤 (유료 전환 없음), 그 작품은 실패로 표시하지 않음
+    vision.rate_limits = [60000.0]
+    with pytest.raises(QuotaExhausted):
+        await pipe.analyze_exam(exam.id, "m")
+    status = dict(await _sql(app, "SELECT original_filename, analysis_status FROM accepted_works"))
+    assert status["w2.png"] == "PENDING" and status["w0.png"] == "SUCCEEDED"
+    # 다음 실행: 끝난 작품은 건너뛰고 남은 것만
+    before = len(vision.calls)
+    stats = await pipe.analyze_exam(exam.id, "m")
+    assert stats == {"analyzed": 1, "cached": 2, "failed": 0}
+    assert len(vision.calls) == before + 1
+    # 무료 등급 비용 기록은 0
+    costs = await _sql(app, "SELECT DISTINCT estimated_cost_usd FROM mock_exam_ai_calls")
+    assert [float(c[0]) for c in costs] == [0.0]
+
+
+async def test_free_tier_never_sends_real_student_work(  # type: ignore[no-untyped-def]
+    app, client, actors, storage, analyzed
+) -> None:
+    app.state.settings = app.state.settings.model_copy(update={"mock_exam_gemini_tier": "free"})
+    await _sql(app, "UPDATE accepted_works SET free_tier_allowed = true")
+    student, attempt, _ = await _submitted(app, client, actors, storage)
+    await client.post(f"{API}/attempts/{attempt['id']}/analysis", headers=student.headers)
+    vision = FakeVision()
+    await _runner(app, storage, vision).run_once()
+    assert vision.calls == []  # 학생 작품(합격작이 아닌 이미지)은 전송하지 않음
+    state = (await client.get(f"{API}/attempts/{attempt['id']}", headers=student.headers)).json()
+    assert state["comparison"]["status"] == "FAILED"
+    assert state["comparison"]["reason"] == "FREE_TIER_STUDENT_BLOCKED"
+
+    # 사용 허용된 합격작 이미지(시연용 업로드)는 통과
+    s2, a2, photo = await _submitted(app, client, actors, storage)
+    path = next(p for p in storage.objects if a2["artwork_id"] in p)
+    storage.objects[path] = _art(1)  # analyzed 픽스처의 2024 합격작과 같은 그림
+    await _sql(
+        app,
+        "UPDATE artwork_photos SET sha256 = :h WHERE id = :p",
+        h=__import__("hashlib").sha256(storage.objects[path]).hexdigest(),
+        p=photo["id"],
+    )
+    await client.post(f"{API}/attempts/{a2['id']}/analysis", headers=s2.headers)
+    v2 = FakeVision()
+    await _runner(app, storage, v2).run_once()
+    assert len(v2.calls) == 2
+    state = (await client.get(f"{API}/attempts/{a2['id']}", headers=s2.headers)).json()
+    assert state["comparison"]["status"] == "READY"
