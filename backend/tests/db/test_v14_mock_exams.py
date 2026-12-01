@@ -21,7 +21,7 @@ from sqlalchemy import text
 
 from scripts.mock_exam_catalog import import_catalog
 from tests.db.conftest import Actor
-from tests.db.test_v097_stages import _photo
+from tests.db.test_v097_stages import _note, _photo
 from tests.fake_storage import FakeStorage
 
 API = "/api/v1/mock-exams"
@@ -76,7 +76,7 @@ def storage(app) -> FakeStorage:  # type: ignore[no-untyped-def]
 @pytest.fixture
 async def catalog(app, client):  # type: ignore[no-untyped-def]
     async with app.state.database.session_factory() as session:
-        for name in ("universities", "demo"):
+        for name in ("universities", "demo", "test_only"):
             doc = json.loads((DATA / f"{name}.json").read_text(encoding="utf-8"))
             await import_catalog(session, doc)
         await session.commit()
@@ -107,7 +107,7 @@ async def _start(client, student, exam_id: str) -> httpx.Response:  # type: igno
 
 async def _group_exam(client, student) -> dict:  # type: ignore[no-untyped-def]
     units = await _konkuk_units(client, student)
-    exams = await _get(client, student, f"/units/{units['GROUP']['id']}/exams")
+    exams = await _get(client, student, f"/units/{units['GROUP']['id']}/practical-exams")
     return exams[0]
 
 
@@ -181,13 +181,16 @@ async def test_units_departments_and_exams(  # type: ignore[no-untyped-def]
     assert units["GROUP"]["departments"] == ["[임시] 학과 B", "[임시] 학과 C"]
     assert units["GROUP"]["exam_count"] == 2
 
-    dept_exams = await _get(client, student, f"/units/{units['DEPARTMENT']['id']}/exams")
+    dept_exams = await _get(client, student, f"/units/{units['DEPARTMENT']['id']}/practical-exams")
     # 최신 학년도 먼저, 학년도·수시정시가 다르면 다른 실기고사
-    assert [(e["admission_year"], e["track_label"]) for e in dept_exams] == [
-        (2026, "정시"),
+    # 2026은 수시·정시 둘 다 (같은 학년도에 전형이 둘이면 학생이 직접 고름)
+    assert sorted((e["admission_year"], e["track_label"]) for e in dept_exams) == [
         (2025, "수시"),
+        (2026, "수시"),
+        (2026, "정시"),
     ]
-    group_exams = await _get(client, student, f"/units/{units['GROUP']['id']}/exams")
+    assert [e["admission_year"] for e in dept_exams] == [2026, 2026, 2025]
+    group_exams = await _get(client, student, f"/units/{units['GROUP']['id']}/practical-exams")
     # 같은 학년도·전형에 실기 문제 2개 → 고유 ID로 구분
     assert len({e["id"] for e in group_exams}) == 2
     assert {e["admission_year"] for e in group_exams} == {2026}
@@ -196,14 +199,14 @@ async def test_units_departments_and_exams(  # type: ignore[no-untyped-def]
     assert exam["topic"] is None and exam["materials_text"] is None  # 없는 정보는 채우지 않음
     assert exam["data_status"] == "DEMO"
 
-    detail = await _get(client, student, f"/exams/{exam['id']}")
+    detail = await _get(client, student, f"/practical-exams/{exam['id']}")
     assert detail["university"]["name"] == "건국대학교"
     assert detail["unit"]["departments"] == ["[임시] 학과 B", "[임시] 학과 C"]
     assert detail["materials"] == []
     assert detail["source_note"] is None
     assert "실제 건국대학교 출제 문제가 아닙니다" in detail["prompt_text"]
 
-    missing = await client.get(f"{API}/exams/{uuid.uuid4()}", headers=student.headers)
+    missing = await client.get(f"{API}/practical-exams/{uuid.uuid4()}", headers=student.headers)
     assert missing.status_code == 404
 
 
@@ -240,7 +243,7 @@ async def test_trend_only_published_and_accepted_works_as_flag(  # type: ignore[
     assert card["trend"] is None  # 대학 전체 경향은 없음
 
     # 합격작: 학생에게는 여부만 (이미지·개수·특징 없음)
-    exam_id = (await _get(client, student, f"/units/{unit_id}/exams"))[0]["id"]
+    exam_id = (await _get(client, student, f"/units/{unit_id}/practical-exams"))[0]["id"]
     for i in range(2):
         await _sql(
             app,
@@ -258,12 +261,12 @@ async def test_trend_only_published_and_accepted_works_as_flag(  # type: ignore[
         "(gen_random_uuid(), :e, 'color.variety', 'COLOR_USE', 2, 2, 't1', now(), '{}')",
         e=exam_id,
     )
-    detail = await _get(client, student, f"/exams/{exam_id}")
+    detail = await _get(client, student, f"/practical-exams/{exam_id}")
     assert detail["has_accepted_works"] is True
     assert "accepted" not in json.dumps(detail).replace("has_accepted_works", "")
 
     # 내부 현황은 관리자만
-    path = f"/api/v1/admin/mock-exams/exams/{exam_id}/internal"
+    path = f"/api/v1/admin/mock-exams/practical-exams/{exam_id}/internal"
     assert (await client.get(path, headers=student.headers)).status_code == 403
     admin = await actors.admin()
     internal = await client.get(path, headers=admin.headers)
@@ -288,9 +291,46 @@ async def test_demo_hidden_when_disabled(  # type: ignore[no-untyped-def]
     assert konkuk["exam_data"] == "PREPARING"
     assert (await _get(client, student, f"/universities/{konkuk['id']}"))["units"] == []
     assert (
-        await client.get(f"{API}/exams/{exam['id']}", headers=student.headers)
+        await client.get(f"{API}/practical-exams/{exam['id']}", headers=student.headers)
     ).status_code == 404
     assert (await _start(client, student, exam["id"])).status_code == 404
+
+
+async def test_test_only_university_hidden_outside_test_env(  # type: ignore[no-untyped-def]
+    app,
+    client,
+    actors,
+    catalog,
+) -> None:
+    """가상의 ART MATE 테스트대학교는 development/test에서만 보인다 (staging/production 숨김)."""
+    student = await actors.signup()
+    universities = await _get(client, student, "/universities")
+    unified = next(u for u in universities if u["name"] == "ART MATE 테스트대학교")
+    detail = await _get(client, student, f"/universities/{unified['id']}")
+    unit_id = detail["units"][0]["id"]
+    exam = (await _get(client, student, f"/units/{unit_id}/practical-exams"))[0]
+
+    for env in ("staging", "production"):
+        app.state.settings = app.state.settings.model_copy(update={"app_env": env})
+        names = {u["name"] for u in await _get(client, student, "/universities")}
+        assert "ART MATE 테스트대학교" not in names
+        assert "건국대학교" in names  # 시연용 DEMO 단위는 별도 설정(MOCK_EXAM_SHOW_DEMO)
+        for path in (
+            f"/universities/{unified['id']}",
+            f"/units/{unit_id}/practical-exams",
+            f"/practical-exams/{exam['id']}",
+        ):
+            assert (await client.get(f"{API}{path}", headers=student.headers)).status_code == 404
+        assert (await _start(client, student, exam["id"])).status_code == 404
+
+
+def test_importer_flags_test_only_file() -> None:
+    from scripts.mock_exam_catalog import test_only_slugs
+
+    load = lambda n: json.loads((DATA / f"{n}.json").read_text(encoding="utf-8"))  # noqa: E731
+    assert test_only_slugs(load("test_only")) == ["test-artmate-unified"]
+    assert test_only_slugs(load("demo")) == []
+    assert test_only_slugs(load("universities")) == []
 
 
 async def test_only_students(client, actors, catalog) -> None:  # type: ignore[no-untyped-def]
@@ -473,6 +513,116 @@ async def test_abandon_and_deleted_artwork(  # type: ignore[no-untyped-def]
     assert third.json()["id"] not in {attempt["id"], second["id"]}
 
 
+async def test_submitted_attempt_artwork_in_archive_and_feedback(  # type: ignore[no-untyped-def]
+    app,
+    client,
+    actors,
+    catalog,
+    storage,
+) -> None:
+    """모의고사 작품 = 일반 작품: 아카이브 조회·수정·사진 교체/삭제·강사 첨삭·삭제가 그대로
+    동작하고, 응시 기록(대학·실기고사·제출 시점 시간)은 작품 수정에 흔들리지 않는다."""
+    artworks = "/api/v1/artworks"
+    student = await actors.signup()
+    exam = await _group_exam(client, student)
+    attempt = (await _start(client, student, exam["id"])).json()
+    artwork_id = attempt["artwork_id"]
+    artwork = (await client.get(f"{artworks}/{artwork_id}", headers=student.headers)).json()
+    final_stage = artwork["stage_plan"][2]["id"]
+    final = (await _photo(client, storage, student, artwork_id, stage_id=final_stage)).json()
+    spare = (await _photo(client, storage, student, artwork_id, stage_id=final_stage)).json()
+    done = await client.post(
+        f"{API}/attempts/{attempt['id']}/submit",
+        json={"final_photo_id": final["id"]},
+        headers=student.headers,
+    )
+    assert done.status_code == 200, done.text
+
+    # 저장·조회: 아카이브 '모의시험' 필터와 전체 목록에 나온다
+    for query in ("?work_category=MOCK_EXAM", "?practical_type=BASIC_DESIGN", ""):
+        listed = await client.get(f"{artworks}{query}", headers=student.headers)
+        assert listed.status_code == 200, listed.text
+        assert artwork_id in {a["id"] for a in listed.json()["items"]}, query
+
+    # 수정: 제목·메모·제한 시간을 바꿔도 응시 기록은 응시 당시 값 그대로
+    patched = await client.patch(
+        f"{artworks}/{artwork_id}",
+        json={
+            "title": "내가 바꾼 제목",
+            "description": "다시 보니 구도가 아쉽다",
+            "time_limit_minutes": 60,
+        },
+        headers=student.headers,
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["title"] == "내가 바꾼 제목"
+    record = await _get(client, student, f"/attempts/{attempt['id']}")
+    assert record["status"] == "SUBMITTED"
+    assert record["time_limit_minutes"] == 240
+    assert record["exam"]["id"] == exam["id"]
+    assert record["final_photo_id"] == final["id"]
+
+    # 강사 첨삭(텍스트) 기록 → 조회 → 수정 → 삭제
+    note = await _note(client, student, artwork_id, stage_id=final_stage)
+    notes = await client.get(f"{artworks}/{artwork_id}/feedback-notes", headers=student.headers)
+    assert notes.status_code == 200, notes.text
+    assert [n["id"] for n in notes.json()] == [note["id"]]
+    edited = await client.patch(
+        f"/api/v1/feedback-notes/{note['id']}",
+        json={
+            "version": note["version"],
+            "body": "명암 대비를 더 강하게, 주제부 형태를 크게 잡아 보자.",
+        },
+        headers=student.headers,
+    )
+    assert edited.status_code == 200, edited.text
+    removed = await client.delete(f"/api/v1/feedback-notes/{note['id']}", headers=student.headers)
+    assert removed.status_code == 204, removed.text
+    notes = await client.get(f"{artworks}/{artwork_id}/feedback-notes", headers=student.headers)
+    assert notes.json() == []
+
+    # 사진: 제출하면 작품이 '완성'이라 기존 규칙대로 사진이 잠긴다 → 다시 열면 교체·삭제 가능.
+    # 제출한 완성작 사진을 지워도 응시 기록은 남는다
+    locked = await client.delete(
+        f"{artworks}/{artwork_id}/photos/{spare['id']}", headers=student.headers
+    )
+    assert locked.status_code == 409
+    assert locked.json()["error"]["code"] == "ARTWORK_COMPLETED"
+    reopened = await client.post(f"{artworks}/{artwork_id}/reopen", headers=student.headers)
+    assert reopened.status_code == 200, reopened.text
+    replaced = await _photo(
+        client, storage, student, artwork_id, stage_id=final_stage, replaces_photo_id=spare["id"]
+    )
+    assert replaced.status_code == 200, replaced.text
+    spare = replaced.json()
+    for photo in (spare, final):
+        gone = await client.delete(
+            f"{artworks}/{artwork_id}/photos/{photo['id']}", headers=student.headers
+        )
+        assert gone.status_code == 204, gone.text
+    record = await _get(client, student, f"/attempts/{attempt['id']}")
+    assert record["status"] == "SUBMITTED"
+    assert [a["id"] for a in await _get(client, student, "/attempts")] == [attempt["id"]]
+
+    # 삭제: 아카이브에서 작품을 지우면(기존 방식대로 작품은 소프트 삭제) 응시 기록도 학생 화면에서
+    # 사라진다. 응시 행은 지운 작품에 묶인 채 남아 작품이 영구 삭제될 때 CASCADE로 함께 지워진다
+    deleted = await client.delete(f"{artworks}/{artwork_id}", headers=student.headers)
+    assert deleted.status_code == 204, deleted.text
+    assert (
+        await client.get(f"{API}/attempts/{attempt['id']}", headers=student.headers)
+    ).status_code == 404
+    assert await _get(client, student, "/attempts") == []
+    rows = await _sql(
+        app,
+        "SELECT a.deleted_at IS NOT NULL FROM mock_exam_attempts m "
+        "JOIN artworks a ON a.id = m.artwork_id WHERE m.id = :id",
+        id=attempt["id"],
+    )
+    assert rows == [(True,)]
+    await _sql(app, "DELETE FROM artworks WHERE id = :id", id=artwork_id)
+    assert (await _sql(app, "SELECT count(*) FROM mock_exam_attempts"))[0][0] == 0
+
+
 async def test_other_student_cannot_access(  # type: ignore[no-untyped-def]
     client,
     actors,
@@ -527,3 +677,68 @@ async def test_feedback_hidden_until_published_and_enabled(  # type: ignore[no-u
     detail = await _get(client, student, f"/attempts/{attempt['id']}")
     assert detail["feedback"] is None
     assert detail["comparison"] == {"enabled": False, "status": "PREPARING"}
+
+
+# ============================================================================ 분리·권한 (구조)
+
+
+async def test_new_tables_rls_enabled_without_policies(app, client) -> None:  # type: ignore[no-untyped-def]
+    """0018의 16개 표: RLS 켜짐 + 정책 없음 → Supabase anon/authenticated 키로 직접 읽기·쓰기 불가.
+    접근은 백엔드(서비스 권한)와 그 위의 API 권한 검사로만 한다."""
+    import ast
+
+    source = next((DATA.parents[1] / "alembic" / "versions").glob("*_0018_*.py"))
+    tree = ast.parse(source.read_text(encoding="utf-8"))
+    tables = next(
+        ast.literal_eval(node.value)
+        for node in tree.body
+        if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "NEW_TABLES"
+    )
+    assert len(tables) == 16
+    rows = await _sql(
+        app,
+        "SELECT relname, relrowsecurity FROM pg_class "
+        "WHERE relname = ANY(:t) AND relkind = 'r' AND relnamespace = 'public'::regnamespace",
+        t=tables,
+    )
+    assert dict(rows) == dict.fromkeys(tables, True)
+    policies = await _sql(
+        app, "SELECT tablename FROM pg_policies WHERE tablename = ANY(:t)", t=tables
+    )
+    assert policies == []
+
+
+def _schema_props(schema: object, components: dict, seen: set[str]) -> set[str]:
+    if isinstance(schema, list):
+        return {k for s in schema for k in _schema_props(s, components, seen)}
+    if not isinstance(schema, dict):
+        return set()
+    if ref := schema.get("$ref"):
+        name = ref.rsplit("/", 1)[-1]
+        if name in seen:
+            return set()
+        seen.add(name)
+        return _schema_props(components[name], components, seen)
+    props = set(schema.get("properties", {}))
+    return props | {k for v in schema.values() for k in _schema_props(v, components, seen)}
+
+
+async def test_student_api_schemas_have_no_internal_fields(client) -> None:  # type: ignore[no-untyped-def]
+    """학생용 /mock-exams 응답 스키마 어디에도 정량 지표·점수·합격작 상세 필드가 없다.
+    내부 값은 /admin/mock-exams (ADMIN 전용)에서만 나온다."""
+    spec = (await client.get("/openapi.json")).json()
+    components = spec["components"]["schemas"]
+    student_paths = [p for p in spec["paths"] if p.startswith("/api/v1/mock-exams")]
+    admin_paths = [p for p in spec["paths"] if p.startswith("/api/v1/admin/mock-exams")]
+    assert student_paths and admin_paths
+    for path in student_paths:
+        for op in spec["paths"][path].values():
+            for code, response in op.get("responses", {}).items():
+                if not code.startswith("2"):
+                    continue
+                leaked = _schema_props(response, components, set()) & INTERNAL_KEYS
+                assert not leaked, f"{path} {code}: {leaked}"
+    admin_props = _schema_props(
+        spec["paths"][admin_paths[0]]["get"]["responses"]["200"], components, set()
+    )
+    assert {"accepted_work_count", "metric_distribution", "frequency"} <= admin_props

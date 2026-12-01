@@ -102,12 +102,9 @@ function AttemptSection({ title, attempts, empty, to, action }) {
               <Link to={to(a)} className={styles.item}>
                 <span className={styles.uniHead}>
                   <UniversityLogo university={a.university} size={32} />
-                  <span>
+                  <span className={styles.uniText}>
                     <span className={styles.itemTitle}>{universityName(a.university)}</span>
-                    <span className={styles.uniSub}>
-                      {' '}
-                      {a.unit_name}
-                    </span>
+                    <span className={styles.uniSub}>{a.unit_name}</span>
                   </span>
                 </span>
                 <span className={styles.itemMeta}>

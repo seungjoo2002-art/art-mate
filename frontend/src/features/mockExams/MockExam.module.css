@@ -90,6 +90,13 @@ img.logo {
   color: var(--color-text-sub);
 }
 
+.uniText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
 .status {
   display: inline-flex;
   align-items: center;
@@ -105,6 +112,11 @@ img.logo {
 .demo {
   background: var(--color-primary-soft);
   color: var(--color-primary-ink);
+}
+
+.ready {
+  background: var(--color-dark);
+  color: var(--color-surface);
 }
 
 .badges {
@@ -452,7 +464,7 @@ img.logo {
 .finalPick img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain; /* 가로·세로 작품 모두 잘리지 않게 */
 }
 
 .actions {

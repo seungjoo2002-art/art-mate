@@ -962,7 +962,7 @@ class CatalogDataStatus(StrEnum):
     DEMO = "DEMO"
 
 
-class ExamUnitKind(StrEnum):
+class MockExamUnitKind(StrEnum):
     """실기 모집단위 유형. 같은 실기고사를 보는 학과 묶음이 하나의 단위다."""
 
     DEPARTMENT = "DEPARTMENT"  # 학과별 개별 실기

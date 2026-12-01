@@ -54,8 +54,8 @@ from app.models.enums import (
     AnalysisRunStatus,
     ArtFeatureCategory,
     CatalogDataStatus,
-    ExamUnitKind,
     MockExamAttemptStatus,
+    MockExamUnitKind,
     PracticalType,
     PublicationStatus,
 )
@@ -134,7 +134,7 @@ class ExamUnit(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     university_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("universities.id", ondelete="CASCADE")
     )
-    kind: Mapped[ExamUnitKind] = mapped_column(enum_column(ExamUnitKind, "kind"))
+    kind: Mapped[MockExamUnitKind] = mapped_column(enum_column(MockExamUnitKind, "kind"))
     name: Mapped[str] = mapped_column(String(100))
     description: Mapped[str | None] = mapped_column(String(500))
     data_status: Mapped[CatalogDataStatus] = _data_status()

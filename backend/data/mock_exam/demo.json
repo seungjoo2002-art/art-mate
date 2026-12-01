@@ -1,5 +1,5 @@
 {
-  "_comment": "시연·UI 테스트용 임시 데이터 (모두 DEMO). 실제 학과·실기 그룹·기출 문제가 아니며 화면에 '시연용 임시 데이터'로 표시된다. 실제 데이터가 들어오면 MOCK_EXAM_SHOW_DEMO=false로 숨기거나 is_active=false로 바꾼다.",
+  "_comment": "시연·UI 확인용 임시 데이터 (모두 DEMO). 실제 학과·실기 그룹·기출 문제가 아니며 화면에 '시연용 임시 데이터'로 표시된다. 실제 데이터가 오면 같은 키(대학 slug / 단위 name / 실기고사 학년도·전형·title)로 새 JSON을 가져오고, 임시 항목은 is_active=false 또는 MOCK_EXAM_SHOW_DEMO=false로 숨긴다. 가상 대학은 test_only.json에 있다.",
   "universities": [
     {
       "slug": "konkuk",
@@ -10,17 +10,34 @@
           "description": "학과별로 실기고사를 따로 보는 경우를 확인하기 위한 임시 단위입니다.",
           "data_status": "DEMO",
           "sort_order": 1,
-          "departments": ["[임시] 학과 A"],
+          "departments": [
+            "[임시] 학과 A"
+          ],
           "exams": [
             {
-              "admission_year": 2026, "track": "REGULAR", "title": "[시연용] 임시 실기 문제",
-              "practical_type": "BASIC_DESIGN", "time_limit_minutes": 240,
+              "admission_year": 2026,
+              "track": "REGULAR",
+              "title": "[시연용] 임시 실기 문제",
+              "practical_type": "BASIC_DESIGN",
+              "time_limit_minutes": 240,
               "prompt_text": "실제 기출 문제가 등록되기 전 화면 확인용 임시 문제입니다. 실제 건국대학교 출제 문제가 아닙니다.",
               "data_status": "DEMO"
             },
             {
-              "admission_year": 2025, "track": "EARLY", "title": "[시연용] 임시 실기 문제",
-              "practical_type": "BASIC_DESIGN", "time_limit_minutes": 240,
+              "admission_year": 2026,
+              "track": "EARLY",
+              "title": "[시연용] 임시 실기 문제",
+              "practical_type": "BASIC_DESIGN",
+              "time_limit_minutes": 240,
+              "prompt_text": "같은 학년도에 수시·정시가 모두 있는 경우를 확인하기 위한 임시 문제입니다. 실제 건국대학교 출제 문제가 아닙니다.",
+              "data_status": "DEMO"
+            },
+            {
+              "admission_year": 2025,
+              "track": "EARLY",
+              "title": "[시연용] 임시 실기 문제",
+              "practical_type": "BASIC_DESIGN",
+              "time_limit_minutes": 240,
               "prompt_text": "실제 기출 문제가 등록되기 전 화면 확인용 임시 문제입니다. 실제 건국대학교 출제 문제가 아닙니다.",
               "data_status": "DEMO"
             }
@@ -32,40 +49,27 @@
           "description": "여러 학과가 같은 실기고사를 보는 경우를 확인하기 위한 임시 그룹입니다.",
           "data_status": "DEMO",
           "sort_order": 2,
-          "departments": ["[임시] 학과 B", "[임시] 학과 C"],
+          "departments": [
+            "[임시] 학과 B",
+            "[임시] 학과 C"
+          ],
           "exams": [
             {
-              "admission_year": 2026, "track": "REGULAR", "title": "[시연용] 임시 실기 문제 1",
-              "practical_type": "BASIC_DESIGN", "time_limit_minutes": 240,
+              "admission_year": 2026,
+              "track": "REGULAR",
+              "title": "[시연용] 임시 실기 문제 1",
+              "practical_type": "BASIC_DESIGN",
+              "time_limit_minutes": 240,
               "prompt_text": "실제 기출 문제가 등록되기 전 화면 확인용 임시 문제입니다. 실제 건국대학교 출제 문제가 아닙니다.",
               "data_status": "DEMO"
             },
             {
-              "admission_year": 2026, "track": "REGULAR", "title": "[시연용] 임시 실기 문제 2",
-              "practical_type": "BASIC_DESIGN", "time_limit_minutes": 240,
+              "admission_year": 2026,
+              "track": "REGULAR",
+              "title": "[시연용] 임시 실기 문제 2",
+              "practical_type": "BASIC_DESIGN",
+              "time_limit_minutes": 240,
               "prompt_text": "같은 학년도·전형에 실기 문제가 여러 개인 경우를 확인하기 위한 임시 문제입니다.",
-              "data_status": "DEMO"
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "slug": "artmate-demo-unified",
-      "name": "ART MATE 테스트대학교",
-      "data_status": "DEMO",
-      "sort_order": 900,
-      "units": [
-        {
-          "name": "[임시] 통합 실기",
-          "kind": "UNIFIED",
-          "description": "대학 전체가 하나의 실기고사를 보는 경우(학과 선택 생략)를 확인하기 위한 가상 대학입니다.",
-          "data_status": "DEMO",
-          "exams": [
-            {
-              "admission_year": 2026, "track": "REGULAR", "title": "[시연용] 통합 실기 임시 문제",
-              "practical_type": "BASIC_DESIGN", "time_limit_minutes": 180,
-              "prompt_text": "통합 실기 흐름 확인용 임시 문제입니다. 실제 대학의 문제가 아닙니다.",
               "data_status": "DEMO"
             }
           ]

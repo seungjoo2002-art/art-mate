@@ -56,9 +56,8 @@ export default function AttemptResultPage() {
         <Card className={styles.section}>
           <span className={styles.uniHead}>
             <UniversityLogo university={attempt.university} />
-            <span>
+            <span className={styles.uniText}>
               <span className={styles.uniName}>{universityName(attempt.university)}</span>
-              <br />
               <span className={styles.uniSub}>
                 {attempt.unit_name} · {examYearTrack(attempt)}
               </span>
@@ -123,9 +122,6 @@ export default function AttemptResultPage() {
             <li>내 작품과의 차이점</li>
             <li>구체적인 개선 방향</li>
           </ul>
-          <Button variant="soft" disabled aria-disabled="true">
-            준비 중
-          </Button>
         </Card>
 
         <div className={styles.buttons}>

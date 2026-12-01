@@ -176,9 +176,8 @@ function Attempt({ attempt, artwork, offset, reload }) {
         <Card className={styles.section}>
           <span className={styles.uniHead}>
             <UniversityLogo university={attempt.university} />
-            <span>
+            <span className={styles.uniText}>
               <span className={styles.uniName}>{universityName(attempt.university)}</span>
-              <br />
               <span className={styles.uniSub}>
                 {attempt.unit_name} · {examYearTrack(attempt)}
               </span>

@@ -7,9 +7,9 @@ export const listUniversities = (q) =>
 
 export const getUniversity = (universityId) => api(`/mock-exams/universities/${universityId}`)
 
-export const listUnitExams = (unitId) => api(`/mock-exams/units/${unitId}/exams`)
+export const listUnitExams = (unitId) => api(`/mock-exams/units/${unitId}/practical-exams`)
 
-export const getExam = (examId) => api(`/mock-exams/exams/${examId}`)
+export const getExam = (examId) => api(`/mock-exams/practical-exams/${examId}`)
 
 /** 응시 시작. 같은 실기고사를 진행 중이면 그 응시를 그대로 돌려줌 (이어서 진행) */
 export const startAttempt = (examId) =>

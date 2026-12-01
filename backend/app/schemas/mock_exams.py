@@ -14,8 +14,8 @@ from pydantic import BaseModel, Field
 from app.models.enums import (
     AdmissionTrack,
     CatalogDataStatus,
-    ExamUnitKind,
     MockExamAttemptStatus,
+    MockExamUnitKind,
     PracticalType,
 )
 from app.schemas.artworks import TimerRead
@@ -56,9 +56,9 @@ class UniversityCard(UniversityBrief):
     )
 
 
-class ExamUnitRead(BaseModel):
+class MockExamUnitRead(BaseModel):
     id: uuid.UUID
-    kind: ExamUnitKind = Field(
+    kind: MockExamUnitKind = Field(
         description="DEPARTMENT 학과별 / GROUP 여러 학과 공동 / COLLEGE 학부 / UNIFIED 통합"
     )
     name: str
@@ -70,10 +70,10 @@ class ExamUnitRead(BaseModel):
 
 
 class UniversityDetail(UniversityCard):
-    units: list[ExamUnitRead]
+    units: list[MockExamUnitRead]
 
 
-class ExamCard(BaseModel):
+class PracticalExamCard(BaseModel):
     """실기 문제 카드. 확인되지 않은 항목은 null (임의로 채우지 않음)."""
 
     id: uuid.UUID = Field(description="실기고사 고유 ID")
@@ -100,12 +100,12 @@ class MaterialImage(BaseModel):
 
 class UnitBrief(BaseModel):
     id: uuid.UUID
-    kind: ExamUnitKind
+    kind: MockExamUnitKind
     name: str
     departments: list[str]
 
 
-class ExamDetail(ExamCard):
+class PracticalExamDetail(PracticalExamCard):
     """실기 문제 상세. 시작 전에는 합격작 이미지·공통점 분석을 보여 주지 않는다."""
 
     university: UniversityBrief
@@ -168,7 +168,7 @@ class AttemptSummary(BaseModel):
 
 
 class AttemptDetail(AttemptSummary):
-    exam: ExamDetail
+    exam: PracticalExamDetail
     timer: TimerRead = Field(description="작품 타이머 (시작 시각 기준 복원)")
     comparison: ComparisonState
     feedback: FeedbackText | None = Field(description="공개된 비교 피드백 (1단계: 항상 null)")

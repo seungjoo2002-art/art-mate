@@ -3,9 +3,12 @@
 외부 서비스만 대체: Supabase 인증(테스트 키), Storage(메모리, 브라우저 업로드는 /__e2e/storage/put 중계).
 AI 호출 없음. 운영 DB·운영 API에 접근하지 않는다.
 
-준비: DB에 카탈로그를 넣는다
+준비: DB에 카탈로그를 넣는다 (test_only.json = 가상 테스트대학교, APP_ENV=test/development 전용)
     uv run python -m scripts.mock_exam_catalog data/mock_exam/universities.json
     uv run python -m scripts.mock_exam_catalog data/mock_exam/demo.json
+    uv run python -m scripts.mock_exam_catalog data/mock_exam/test_only.json
+스크린샷 (모바일·데스크톱): 01 메인, 02 대학 선택, 03 학과 선택, 04 학년도 선택, 05 수시·정시 선택,
+06 실기 문제 선택(공동 그룹), 07 통합 실기, 08 문제 상세, 09 실기 진행, 10 작품 업로드, 11 제출 완료, 12 작품 기록
 실행: python -X utf8 e2e/local_mock_exam_flow.py e2e-out/tokens.json e2e-out/mock
 """
 
@@ -126,6 +129,9 @@ def go(page: Page, path):
 
 
 def shot(page: Page, name):
+    # 맨 위에서 전체 페이지로 찍는다 (스크롤된 상태면 고정 헤더가 중간에 찍힘)
+    page.evaluate("window.scrollTo(0, 0)")
+    page.wait_for_timeout(150)
     page.screenshot(path=f"{OUT}/{name}.png", full_page=True)
 
 
@@ -207,7 +213,7 @@ def flow(browser, mobile):
     page.wait_for_selector("text=맞는 대학이 없어요")
     check(f"{tag} 검색 결과 없음 안내", True)
 
-    # 3) 통합 실기 대학: 학과 단계 생략
+    # 3) 통합 실기 대학 (테스트 환경 전용 가상 대학): 학과 단계 생략
     page.get_by_label("대학명 검색").fill("테스트")
     page.wait_for_function("document.querySelectorAll(\"ul[aria-label='대학 목록'] > li\").length === 1")
     items.nth(0).click()
@@ -215,12 +221,14 @@ def flow(browser, mobile):
     body = text(page)
     check(f"{tag} 통합 실기: 학과 선택 단계 없음", "학과 또는 실기 그룹" not in body)
     check(f"{tag} 통합 실기: 학년도·전형·문제 자동 진행", "[시연용] 통합 실기 임시 문제" in body)
-    shot(page, f"{tag}-03-unified")
+    shot(page, f"{tag}-07-unified")
 
     # 4) 건국대학교: 학과별 / 공동 그룹
     go(page, "/mock-exams/universities?q=건국")
     page.locator("ul[aria-label='대학 목록'] > li").first.click()
     page.wait_for_selector("text=학과 또는 실기 그룹")
+    page.wait_for_function("!document.body.innerText.includes('불러오는 중')")
+    shot(page, f"{tag}-03-department")
     body = text(page)
     check(f"{tag} 건국대: 학과별·공동 그룹 단위",
           "[임시] 학과별 실기 예시" in body and "[임시] 공동 실기 그룹 예시" in body)
@@ -228,8 +236,21 @@ def flow(browser, mobile):
     page.get_by_role("button", name=re.compile(r"\[임시\] 학과별 실기 예시")).click()
     page.wait_for_selector("text=2025학년도")
     check(f"{tag} 학년도 2개면 자동 선택 안 함", "수시 · 정시" not in text(page))
+    shot(page, f"{tag}-04-year")
+    page.get_by_role("button", name="2026학년도").click()
+    page.wait_for_selector("text=수시 · 정시")
+    check(f"{tag} 같은 학년도에 수시·정시 둘 다 → 직접 선택 (자동 선택 안 함)",
+          page.get_by_role("button", name="수시", exact=True).count() == 1
+          and page.get_by_role("button", name="정시", exact=True).count() == 1
+          and page.locator("section[aria-labelledby='step-problem']").count() == 0)
+    shot(page, f"{tag}-05-track")
+    page.get_by_role("button", name="수시", exact=True).click()
+    page.wait_for_selector("section[aria-labelledby='step-problem']")
+    check(f"{tag} 2026 수시 문제 표시", "2026학년도 수시" in text(page))
     page.get_by_role("button", name="2025학년도").click()
-    page.wait_for_selector("text=실기 문제")
+    # 2026 수시 문제 목록이 이미 떠 있으므로 '실기 문제' 제목이 아니라 2025 내용이 뜰 때까지 기다린다
+    page.wait_for_function("document.querySelector('main').innerText.includes('2025학년도 수시')",
+                           timeout=10000)
     check(f"{tag} 전형 1개면 자동 선택 (2025 수시)", "2025학년도 수시" in text(page))
     page.get_by_role("button", name=re.compile(r"\[임시\] 공동 실기 그룹 예시")).click()
     page.wait_for_selector("text=[시연용] 임시 실기 문제 2")
@@ -238,7 +259,7 @@ def flow(browser, mobile):
           "[시연용] 임시 실기 문제 1" in body and "[시연용] 임시 실기 문제 2" in body)
     check(f"{tag} 합격작 데이터 상태 표시", "합격작 데이터 준비 중" in body)
     check(f"{tag} 실기고사 선택 가로 스크롤 없음", not hscroll(page))
-    shot(page, f"{tag}-04-exam-select")
+    shot(page, f"{tag}-06-problem-select")
 
     # 5) 실기 문제 상세 → 시작
     title = "[시연용] 임시 실기 문제 1" if mobile else "[시연용] 임시 실기 문제 2"
@@ -249,7 +270,7 @@ def flow(browser, mobile):
           "실제 대학의 기출 문제가 아니에요" in body and "실제 건국대학교 출제 문제가 아닙니다" in body
           or "임시 문제" in body)
     check(f"{tag} 상세: 합격작 이미지·공통점 비노출", "공통" not in body and "합격작" not in body)
-    shot(page, f"{tag}-05-exam-detail")
+    shot(page, f"{tag}-08-exam-detail")
     page.get_by_role("button", name="실기고사 시작").click()
     page.wait_for_url(re.compile(r".*/mock-exams/attempts/[0-9a-f-]+$"))
     page.wait_for_selector("[role=timer]")
@@ -259,6 +280,8 @@ def flow(browser, mobile):
     t2 = page.inner_text("[role=timer]")
     check(f"{tag} 타이머 진행", t1 != t2, f"{t1} → {t2}")
     check(f"{tag} 실기 문제 다시 보기", "실기 문제 접기" in text(page))
+    check(f"{tag} 시작 화면 가로 스크롤 없음", not hscroll(page))
+    shot(page, f"{tag}-09-attempt")
 
     # 6) 단계별 업로드: 스케치 1장, 완성 2장(한 번에)
     page.get_by_label("스케치 사진 올리기").set_input_files([drawing(f"{tag}-s", (200, 60, 60))])
@@ -268,7 +291,12 @@ def flow(browser, mobile):
     page.wait_for_selector("text=합격작 비교에 쓸 최종 완성작", timeout=30000)
     check(f"{tag} 완성작 여러 장 → 최종 완성작 선택", page.locator("ul >> button[aria-pressed]").count() >= 2)
     check(f"{tag} 진행 화면 가로 스크롤 없음", not hscroll(page))
-    shot(page, f"{tag}-06-attempt")
+    page.wait_for_function("[...document.querySelectorAll('ul button[aria-pressed] img')]"
+                           ".every(i => i.complete && i.naturalWidth > 0)", timeout=15000)
+    fit = page.evaluate("[...document.querySelectorAll('ul button[aria-pressed] img')]"
+                        ".map(i => getComputedStyle(i).objectFit)")
+    check(f"{tag} 최종 완성작 썸네일 잘림 없음 (contain)", fit and all(f == "contain" for f in fit), str(fit))
+    shot(page, f"{tag}-10-upload")
 
     # 7) 새로고침해도 시작 시각 기준으로 복원
     before = page.inner_text("[role=timer]")
@@ -298,13 +326,14 @@ def flow(browser, mobile):
     check(f"{tag} 제출 완료·대학·소요 시간·단계",
           all(s in body for s in ["실기 모의고사 제출 완료", "건국대학교", "소요 시간", "등록한 작품 단계",
                                   "사진 2장", "올리지 않음"]))
-    check(f"{tag} 비교 분석 준비 중(비활성)", page.get_by_role("button", name="준비 중").is_disabled())
+    check(f"{tag} 비교 분석 준비 중 안내 (가짜 결과·버튼 없음)",
+          "준비 중" in body and page.get_by_role("button", name="준비 중").count() == 0)
     check(f"{tag} 점수·유사도·수치 없음", not FORBIDDEN.search(body), str(FORBIDDEN.findall(body))[:80])
     page.wait_for_function("[...document.images].some(i => i.alt === '제출한 완성작' && i.naturalWidth > 0)",
                            timeout=15000)
     check(f"{tag} 제출한 완성작 이미지 표시", True)
     check(f"{tag} 제출 화면 가로 스크롤 없음", not hscroll(page))
-    shot(page, f"{tag}-07-result")
+    shot(page, f"{tag}-11-result")
 
     # 10) 작품 기록 보기 → 기존 작품 상세 (아카이브 연동)
     page.get_by_role("button", name="작품 기록 보기").click()
@@ -313,7 +342,7 @@ def flow(browser, mobile):
     body = page.inner_text("body")
     check(f"{tag} 작품 상세로 연결 (스케치·중간·완성 단계 사진)",
           all(x in body for x in ["스케치", "중간", "완성", "사진 1장"]))
-    shot(page, f"{tag}-08-artwork")
+    shot(page, f"{tag}-12-artwork")
     go(page, "/mock-exams")
     check(f"{tag} 완료 기록 표시", "기록 보기" in text(page))
 

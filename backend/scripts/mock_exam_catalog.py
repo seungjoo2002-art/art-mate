@@ -2,6 +2,10 @@
 
     uv run python -m scripts.mock_exam_catalog data/mock_exam/universities.json
     uv run python -m scripts.mock_exam_catalog data/mock_exam/demo.json --dry-run
+    uv run python -m scripts.mock_exam_catalog data/mock_exam/test_only.json   # 개발·테스트 DB만
+
+slug가 `test-`로 시작하는 대학은 테스트 전용이다. APP_ENV가 staging/production이면 가져오지 않는다
+(서비스도 그 환경에서는 숨긴다).
 
 JSON 형식 (모든 키 선택, 없는 키는 기존 값 유지):
 
@@ -48,7 +52,7 @@ from app.core import timezone as clock
 from app.models.enums import (
     AdmissionTrack,
     CatalogDataStatus,
-    ExamUnitKind,
+    MockExamUnitKind,
     PracticalType,
     PublicationStatus,
 )
@@ -61,6 +65,7 @@ from app.models.mock_exam import (
     TrendSummary,
     University,
 )
+from app.services.mock_exams import TEST_ONLY_SLUG_PREFIX
 
 UNIVERSITY_FIELDS = ("name", "campus", "logo_url", "logo_source", "source_note", "sort_order")
 UNIT_FIELDS = ("description", "sort_order", "is_active")
@@ -122,6 +127,11 @@ async def _trend(
         row.published_at = clock.utc_now()
 
 
+def test_only_slugs(doc: dict[str, Any]) -> list[str]:
+    universities = doc.get("universities", [])
+    return [u["slug"] for u in universities if u["slug"].startswith(TEST_ONLY_SLUG_PREFIX)]
+
+
 async def import_catalog(session: AsyncSession, doc: dict[str, Any]) -> Counter:
     """JSON 문서를 DB에 반영한다 (커밋은 호출한 쪽). 반환: 만든·바꾼 개수."""
     stats: Counter = Counter()
@@ -159,14 +169,14 @@ async def import_catalog(session: AsyncSession, doc: dict[str, Any]) -> Counter:
                 unit = ExamUnit(
                     university_id=university.id,
                     name=x["name"],
-                    kind=ExamUnitKind(x["kind"]),
+                    kind=MockExamUnitKind(x["kind"]),
                     data_status=_status(x, CatalogDataStatus.UNVERIFIED),
                 )
                 session.add(unit)
                 stats["units_created"] += 1
             else:
                 if "kind" in x:
-                    unit.kind = ExamUnitKind(x["kind"])
+                    unit.kind = MockExamUnitKind(x["kind"])
                 if "data_status" in x:
                     unit.data_status = _status(x, unit.data_status)
             _apply(unit, x, UNIT_FIELDS, stats)
@@ -280,7 +290,14 @@ async def _main(doc: dict[str, Any], dry_run: bool) -> int:
     from app.core.config import get_settings
     from app.db.session import create_database
 
-    database = create_database(get_settings())
+    settings = get_settings()
+    if settings.is_deployed and (slugs := test_only_slugs(doc)):
+        print(
+            f"test-only universities refused in APP_ENV={settings.app_env}: {slugs}",
+            file=sys.stderr,
+        )
+        return 3
+    database = create_database(settings)
     if database is None:
         print("DATABASE_URL is not set", file=sys.stderr)
         return 2

@@ -476,6 +476,12 @@ class Settings(BaseSettings):
         return self.app_env in DEPLOYED_ENVIRONMENTS
 
     @property
+    def mock_exam_show_test_catalog(self) -> bool:
+        """실기 모의고사 테스트 전용 대학(slug `test-…`, 예: 가상의 ART MATE 테스트대학교)을
+        보여 줄지. development/test에서만 보이고 staging/production에서는 항상 숨긴다."""
+        return self.app_env in {"development", "test"}
+
+    @property
     def api_docs_enabled(self) -> bool:
         if self.docs_enabled is not None:
             return self.docs_enabled

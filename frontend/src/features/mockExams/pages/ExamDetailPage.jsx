@@ -50,9 +50,8 @@ export default function ExamDetailPage() {
         <Card className={styles.section}>
           <span className={styles.uniHead}>
             <UniversityLogo university={exam.university} size={40} />
-            <span>
+            <span className={styles.uniText}>
               <span className={styles.uniName}>{universityName(exam.university)}</span>
-              <br />
               <span className={styles.uniSub}>
                 {exam.unit.name} · {UNIT_KIND_LABELS[exam.unit.kind]}
               </span>

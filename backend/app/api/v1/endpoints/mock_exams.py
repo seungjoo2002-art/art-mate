@@ -24,8 +24,8 @@ from app.schemas.mock_exams import (
     AttemptDetail,
     AttemptSubmit,
     AttemptSummary,
-    ExamCard,
-    ExamDetail,
+    PracticalExamCard,
+    PracticalExamDetail,
     UniversityCard,
     UniversityDetail,
 )
@@ -57,17 +57,19 @@ async def get_university(
     return await MockExamService(session, settings).get_university(university_id)
 
 
-@router.get("/units/{unit_id}/exams", summary="실기 단위의 실기 문제 목록", responses=READ_ERRORS)
+@router.get(
+    "/units/{unit_id}/practical-exams", summary="실기 단위의 실기 문제 목록", responses=READ_ERRORS
+)
 async def list_unit_exams(
     unit_id: uuid.UUID, _: Student, session: DbSession, settings: AppSettings
-) -> list[ExamCard]:
+) -> list[PracticalExamCard]:
     return await MockExamService(session, settings).list_unit_exams(unit_id)
 
 
-@router.get("/exams/{exam_id}", summary="실기 문제 상세", responses=READ_ERRORS)
+@router.get("/practical-exams/{exam_id}", summary="실기 문제 상세", responses=READ_ERRORS)
 async def get_exam(
     exam_id: uuid.UUID, _: Student, session: DbSession, settings: AppSettings
-) -> ExamDetail:
+) -> PracticalExamDetail:
     return await MockExamService(session, settings).get_exam(exam_id)
 
 
@@ -152,7 +154,7 @@ async def abandon_attempt(
 
 
 @admin.get(
-    "/exams/{exam_id}/internal",
+    "/practical-exams/{exam_id}/internal",
     summary="실기고사 내부 분석 현황 (ADMIN)",
     responses=READ_ERRORS,
 )

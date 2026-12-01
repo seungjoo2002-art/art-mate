@@ -11,6 +11,8 @@
   타이머(시작 시각 기준 복원·일시정지), 아카이브·강사 첨삭은 기존 작품 기능을 그대로 쓴다.
 - 1단계에서는 합격작 비교 분석·외부 AI 호출이 없다. 제출해도 분석 요청을 만들지 않는다.
 - DEMO(시연용 임시) 데이터는 설정 `MOCK_EXAM_SHOW_DEMO`가 꺼지면 학생에게 보이지 않는다.
+- 테스트 전용 대학(slug가 `test-`로 시작, 예: 가상의 ART MATE 테스트대학교)은 APP_ENV가
+  development/test일 때만 보인다 (staging/production에서는 DB에 있어도 숨김).
 """
 
 from __future__ import annotations
@@ -35,8 +37,8 @@ from app.models.enums import (
     ArtworkStage,
     ArtworkWorkCategory,
     CatalogDataStatus,
-    ExamUnitKind,
     MockExamAttemptStatus,
+    MockExamUnitKind,
     PhotoStatus,
     PublicationStatus,
     TimerEventType,
@@ -63,11 +65,11 @@ from app.schemas.mock_exams import (
     AttemptDetail,
     AttemptSummary,
     ComparisonState,
-    ExamCard,
-    ExamDetail,
-    ExamUnitRead,
     FeedbackText,
     MaterialImage,
+    MockExamUnitRead,
+    PracticalExamCard,
+    PracticalExamDetail,
     TrendText,
     UnitBrief,
     UniversityBrief,
@@ -101,6 +103,9 @@ def _like_escape(q: str) -> str:
     return q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+TEST_ONLY_SLUG_PREFIX = "test-"
+
+
 class MockExamService:
     def __init__(
         self, session: AsyncSession, settings: Settings, storage: StorageClient | None = None
@@ -117,6 +122,13 @@ class MockExamService:
             return true()
         return status_col != CatalogDataStatus.DEMO
 
+    def _university_visible(self):  # type: ignore[no-untyped-def]
+        """활성 + DEMO 숨김 설정 + 테스트 전용 대학(test-…)은 테스트 환경에서만."""
+        cond = University.is_active & self._visible(University.data_status)
+        if not self.settings.mock_exam_show_test_catalog:
+            cond = cond & ~University.slug.startswith(TEST_ONLY_SLUG_PREFIX, autoescape=True)
+        return cond
+
     def _exam_query(self) -> Select[tuple[PracticalExam, ExamUnit, University]]:
         return (
             select(PracticalExam, ExamUnit, University)
@@ -125,10 +137,9 @@ class MockExamService:
             .where(
                 PracticalExam.is_active,
                 ExamUnit.is_active,
-                University.is_active,
+                self._university_visible(),
                 self._visible(PracticalExam.data_status),
                 self._visible(ExamUnit.data_status),
-                self._visible(University.data_status),
             )
         )
 
@@ -237,7 +248,7 @@ class MockExamService:
         counts: dict[uuid.UUID, int],
         trends: dict,
     ) -> UniversityCard:
-        unified = len(units) == 1 and units[0].kind == ExamUnitKind.UNIFIED
+        unified = len(units) == 1 and units[0].kind == MockExamUnitKind.UNIFIED
         uni_trend = trends.get((u.id, None, None))
         if uni_trend is None and unified:
             uni_trend = trends.get((u.id, units[0].id, None))
@@ -256,7 +267,7 @@ class MockExamService:
     async def list_universities(self, q: str | None) -> list[UniversityCard]:
         stmt = (
             select(University)
-            .where(University.is_active, self._visible(University.data_status))
+            .where(self._university_visible())
             .order_by(University.sort_order, University.name)
         )
         if q and q.strip():
@@ -280,8 +291,7 @@ class MockExamService:
             await self.session.execute(
                 select(University).where(
                     University.id == university_id,
-                    University.is_active,
-                    self._visible(University.data_status),
+                    self._university_visible(),
                 )
             )
         ).scalar_one_or_none()
@@ -300,7 +310,7 @@ class MockExamService:
         return UniversityDetail(
             **card.model_dump(),
             units=[
-                ExamUnitRead(
+                MockExamUnitRead(
                     id=x.id,
                     kind=x.kind,
                     name=x.name,
@@ -317,8 +327,8 @@ class MockExamService:
     # ------------------------------------------------------------------ 카탈로그: 실기고사
 
     @staticmethod
-    def _exam_card(e: PracticalExam, has_accepted: bool) -> ExamCard:
-        return ExamCard(
+    def _exam_card(e: PracticalExam, has_accepted: bool) -> PracticalExamCard:
+        return PracticalExamCard(
             id=e.id,
             unit_id=e.unit_id,
             admission_year=e.admission_year,
@@ -337,7 +347,7 @@ class MockExamService:
             data_status=e.data_status,
         )
 
-    async def list_unit_exams(self, unit_id: uuid.UUID) -> list[ExamCard]:
+    async def list_unit_exams(self, unit_id: uuid.UUID) -> list[PracticalExamCard]:
         unit = (
             await self.session.execute(
                 select(ExamUnit)
@@ -345,9 +355,8 @@ class MockExamService:
                 .where(
                     ExamUnit.id == unit_id,
                     ExamUnit.is_active,
-                    University.is_active,
+                    self._university_visible(),
                     self._visible(ExamUnit.data_status),
-                    self._visible(University.data_status),
                 )
             )
         ).scalar_one_or_none()
@@ -382,7 +391,7 @@ class MockExamService:
             raise NotFoundError("Practical exam not found")
         return _ExamRow(*row)
 
-    async def _exam_detail(self, r: _ExamRow) -> ExamDetail:
+    async def _exam_detail(self, r: _ExamRow) -> PracticalExamDetail:
         materials = (
             await self.session.execute(
                 select(PracticalExamMaterial)
@@ -393,7 +402,7 @@ class MockExamService:
         departments = await self._departments([r.unit.id], r.exam.admission_year)
         accepted = await self._has_accepted([r.exam.id])
         card = self._exam_card(r.exam, r.exam.id in accepted)
-        return ExamDetail(
+        return PracticalExamDetail(
             **card.model_dump(),
             university=_brief(r.university),
             unit=UnitBrief(
@@ -414,7 +423,7 @@ class MockExamService:
             else None,
         )
 
-    async def get_exam(self, exam_id: uuid.UUID) -> ExamDetail:
+    async def get_exam(self, exam_id: uuid.UUID) -> PracticalExamDetail:
         return await self._exam_detail(await self._exam_row(exam_id))
 
     # ------------------------------------------------------------------ 응시

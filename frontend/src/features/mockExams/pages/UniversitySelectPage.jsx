@@ -74,11 +74,14 @@ export default function UniversitySelectPage() {
                   </span>
                   <UniversityTrend card={u} />
                   <span className={styles.badges}>
-                    <span className={styles.status}>
-                      {u.exam_data === 'AVAILABLE' ? '실기고사 응시 가능' : '실기고사 데이터 준비 중'}
-                    </span>
+                    {u.exam_data === 'AVAILABLE' ? (
+                      <span className={`${styles.status} ${styles.ready}`}>실기고사 응시 가능</span>
+                    ) : (
+                      <span className={styles.status}>실기고사 준비 중</span>
+                    )}
                     {u.selection === 'UNIFIED' && <span className={styles.status}>통합 실기</span>}
-                    <StatusBadge status={u.data_status} />
+                    {/* 공식 확인 전(UNVERIFIED)은 목록 하단 안내 한 줄로 대신하고, 시연용만 카드마다 표시 */}
+                    {u.data_status === 'DEMO' && <StatusBadge status={u.data_status} />}
                   </span>
                 </Link>
               </li>
@@ -86,8 +89,8 @@ export default function UniversitySelectPage() {
           </ul>
         )}
         <p className={styles.small}>
-          대학별 실기 정보는 공식 모집요강으로 확인한 뒤 순차적으로 추가돼요. 합격작 경향은 실제
-          합격작 분석 결과이며 대학의 공식 평가 기준이 아니에요.
+          대학 목록과 실기 정보는 공식 모집요강으로 확인하는 중이며, 확인된 대학부터 순차적으로
+          추가돼요. 합격작 경향은 실제 합격작 분석 결과이며 대학의 공식 평가 기준이 아니에요.
         </p>
       </main>
     </>

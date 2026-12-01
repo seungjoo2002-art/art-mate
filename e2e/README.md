@@ -118,8 +118,12 @@ Remove-NetFirewallRule -DisplayName "ARTMATE mobile test 8020"     # 검수 후 
 cd backend
 ENV_FILE= APP_ENV=test DATABASE_URL=postgresql://postgres@127.0.0.1:5432/artmate_e2e uv run python -m scripts.mock_exam_catalog data/mock_exam/universities.json
 ENV_FILE= APP_ENV=test DATABASE_URL=postgresql://postgres@127.0.0.1:5432/artmate_e2e uv run python -m scripts.mock_exam_catalog data/mock_exam/demo.json
+ENV_FILE= APP_ENV=test DATABASE_URL=postgresql://postgres@127.0.0.1:5432/artmate_e2e uv run python -m scripts.mock_exam_catalog data/mock_exam/test_only.json   # 가상 테스트대학교 (test/development 전용)
 python -X utf8 ../e2e/local_mock_exam_flow.py ../e2e-out/tokens.json ../e2e-out/mock
 ```
+
+스크린샷(`e2e-out/mock/{mobile,desktop}-NN-*.png`): 01 메인 · 02 대학 선택 · 03 학과 선택 · 04 학년도 선택 · 05 수시·정시 선택 ·
+06 실기 문제 선택 · 07 통합 실기 · 08 문제 상세 · 09 실기 진행 · 10 작품 업로드 · 11 제출 완료 · 12 작품 기록.
 
 모바일(390px)·데스크톱(1280px): 실기 탭 진입 → 대학 목록(로고 기본 아이콘·경향 준비 중·검색) → 통합 실기(학과 단계 생략) →
 학과별·공동 그룹 → 학년도·전형 자동 선택 → 문제 상세(시연용 안내, 합격작 비노출) → 시작·타이머 → 단계별 다중 업로드·최종 완성작
