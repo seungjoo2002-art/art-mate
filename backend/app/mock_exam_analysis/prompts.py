@@ -17,7 +17,7 @@ from app.mock_exam_analysis.metrics import KEY_METRICS
 from app.mock_exam_analysis.taxonomy import BY_KEY, taxonomy_prompt
 from app.models.enums import ArtFeatureCategory, FeatureObservation
 
-PROMPT_VERSION = "p1"
+PROMPT_VERSION = "p3"
 
 SAFETY = (
     "너는 한국 미술 입시(기초디자인) 작품을 관찰하는 분석가다. 규칙:\n"
@@ -34,6 +34,11 @@ FORBIDDEN_STUDENT = re.compile(
     r"\d|%|퍼센트|점수|[0-9]점|등급|순위|백분위|합격\s*가능|합격률|확률|유사도|일치율|"
     r"엔트로피|채도\s*값|지표|평균값|중앙값|표본|통계|AI\s*평가"
 )
+
+
+# 작품별 '두드러진 특징' 개수 (변별력을 위해 상위 몇 개만 OBSERVED로 고르게 함)
+MIN_OBSERVED = 5
+MAX_OBSERVED = 9
 
 
 class InvalidModelOutput(ValueError):
@@ -107,10 +112,16 @@ def feature_prompt(
     candidates: list[dict[str, str]] | None = None, key_values: dict[str, float] | None = None
 ) -> str:
     return (
-        "아래 작품 이미지 1장을 관찰해, 표준 특징 목록의 각 항목이 작품에 나타나는지 판단하라.\n"
-        "모든 항목에 대해 정확히 한 번씩 답한다. observation: OBSERVED(분명히 보임) / NOT_OBSERVED(보이지 않음) "
-        "/ UNCERTAIN(판단 어려움). evidence에는 화면의 어디에서 무엇을 보고 판단했는지 구체적으로 쓴다 "
-        "(NOT_OBSERVED면 왜 아닌지 짧게).\n"
+        "아래 작품 이미지 1장을 관찰해, 표준 특징 목록의 각 항목이 이 작품의 '두드러진 특징'인지 판단하라.\n"
+        "모든 항목에 대해 정확히 한 번씩 답한다. observation 기준:\n"
+        "- OBSERVED: 이 작품을 설명할 때 반드시 언급할 만큼 화면에서 뚜렷하고 주된 역할을 한다.\n"
+        "- NOT_OBSERVED: 없거나, 일부에만 약하게 있어 이 작품의 특징이라고 하기 어렵다. (흔한 요소가 조금 "
+        "보인다는 이유로 OBSERVED로 하지 않는다.)\n"
+        "- UNCERTAIN: 이미지만으로 판단이 어렵다.\n"
+        f"OBSERVED는 이 작품을 가장 잘 설명하는 {MIN_OBSERVED}~{MAX_OBSERVED}개만 고른다 (그보다 많으면 "
+        "작품 사이의 차이를 구분할 수 없어 다시 요청된다). 나머지는 NOT_OBSERVED 또는 UNCERTAIN. 서로 반대인 "
+        "항목(화면을 가득 채운 구성 ↔ 의도적인 여백 활용)은 동시에 OBSERVED가 될 수 없다. evidence에는 화면의 "
+        "어디에서 무엇을 보고 판단했는지 구체적으로 쓴다 (NOT_OBSERVED면 왜 아닌지 짧게).\n"
         "목록에 없는 표현 방식이 뚜렷하면 new_features에 최대 4개까지 쓴다. 출제 소재(무엇을 그렸는지) 자체는 "
         "특징이 아니다 — 그런 것은 subject_specific=true.\n\n"
         f"[표준 특징 목록]\n{taxonomy_prompt(candidates)}" + metrics_hint(key_values)
@@ -137,6 +148,14 @@ def parse_features(data: dict[str, Any], keys: list[str]) -> dict[str, Any]:
                 "region": str(it.get("region") or "")[:200],
             },
         )
+    observed = sum(1 for v in out.values() if v["observation"] == "OBSERVED")
+    if observed > MAX_OBSERVED + 1:  # 1개 정도는 허용, 그 이상은 변별력이 없어 다시 요청
+        raise InvalidModelOutput("LLM_TOO_MANY_OBSERVED", f"{observed} features marked OBSERVED")
+    if (
+        out.get("comp.full_frame_occupancy", {}).get("observation") == "OBSERVED"
+        and out.get("comp.intentional_negative_space", {}).get("observation") == "OBSERVED"
+    ):
+        raise InvalidModelOutput("LLM_CONTRADICTION", "full frame and negative space both OBSERVED")
     missing = [k for k in keys if k not in out]
     if len(missing) > max(1, len(keys) // 10):
         raise InvalidModelOutput("LLM_SCHEMA_MISMATCH", f"{len(missing)} features missing")

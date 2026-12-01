@@ -107,6 +107,7 @@ class GeminiVisionClient:
         self._timeout = settings.mock_exam_gemini_timeout_seconds
         self._max_output = settings.mock_exam_max_output_tokens
         self._transport = transport
+        self._thinking = settings.mock_exam_thinking_level
 
     def _headers(self) -> dict[str, str]:
         return {"x-goog-api-key": self._key, "Content-Type": "application/json"}
@@ -165,6 +166,8 @@ class GeminiVisionClient:
                 "temperature": temperature,
             },
         }
+        if self._thinking:
+            body["generationConfig"]["thinkingConfig"] = {"thinkingLevel": self._thinking}
         url = f"{self._base}/models/{model}:generateContent"
         started = time.monotonic()
         try:

@@ -186,6 +186,19 @@ class FakeUploader:
 # ------------------------------------------------------------- v1.5 실기 모의고사 (Gemini 멀티모달)
 
 
+# 실제 응답처럼 작품마다 두드러진 특징 몇 개만 OBSERVED (prompts.MAX_OBSERVED 이하)
+FAKE_DEFAULT_OBSERVED = frozenset(
+    {
+        "color.high_saturation",
+        "tone.strong_value_contrast",
+        "comp.diagonal_dynamic",
+        "place.overlap_layering",
+        "transform.cut_or_cross_section",
+        "texture.glossy_reflective",
+    }
+)
+
+
 @dataclass
 class FakeVision:
     """GeminiVisionClient 대체 (실제 호출 없음). 지시문의 특징 목록을 읽어 결정적으로 답한다.
@@ -225,7 +238,7 @@ class FakeVision:
             keys = re.findall(r"^- (\S+) \(", prompt, flags=re.M)
             features = []
             for k in keys:
-                rule = self.observe.get(k, True)
+                rule = self.observe.get(k, k in FAKE_DEFAULT_OBSERVED)
                 seen = rule(digest) if callable(rule) else rule
                 obs = (
                     "OBSERVED" if seen is True else "NOT_OBSERVED" if seen is False else "UNCERTAIN"

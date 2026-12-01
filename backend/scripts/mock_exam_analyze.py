@@ -37,7 +37,7 @@ from app.mock_exam_analysis import aggregate, imaging, metrics, prompts
 from app.mock_exam_analysis.gemini_vision import GeminiVisionClient
 from app.mock_exam_analysis.store import PrivateStore
 from app.mock_exam_analysis.taxonomy import BY_KEY, FEATURES
-from app.models.enums import MockExamAiPurpose
+from app.models.enums import AnalysisRunStatus, MockExamAiPurpose
 from app.models.mock_exam import AcceptedWork, MockExamAiCall
 from app.services.mock_exam_analysis import (
     AcceptedWorkPipeline,
@@ -415,6 +415,49 @@ async def cmd_holdout(pipe: AcceptedWorkPipeline, settings: Any, args: argparse.
     print(await spent_line(pipe.ai))
 
 
+async def cmd_run_all(pipe: AcceptedWorkPipeline, settings: Any, args: argparse.Namespace) -> int:
+    """무료 할당량에 맞춘 이어서 실행: 후보 탐색 → 작품별 분석(2024→2025) → 모두 끝나면 집계 → 홀드아웃 → 경향.
+    각 단계는 캐시되므로 매일 같은 명령을 다시 실행하면 남은 것만 한다. 할당량이 끝나면 QuotaExhausted로 멈춘다."""
+    years = args.years or [2024, 2025]
+    exams = {}
+    for year in years:
+        async with pipe.sf() as s:
+            exams[year] = await pipe.resolve_exam(s, exam_key(args, year))
+    for year in years:
+        cands = await pipe.discover(exams[year].id, args.model)
+        print(f"{year}: 공통 후보 {[c['label'] for c in cands]}")
+    for year in years:
+        stats = await pipe.analyze_exam(exams[year].id, args.model)
+        print(f"{year}: {stats}")
+    # 모든 작품이 끝났는지 (실패가 남았으면 다음 실행에서 다시)
+    pending = 0
+    async with pipe.sf() as s:
+        for year in years:
+            works = await pipe._works(s, exams[year].id)
+            pending += sum(1 for w in works if w.analysis_status != AnalysisRunStatus.SUCCEEDED)
+    if pending:
+        print(f"아직 분석되지 않은 작품 {pending}장 → 다음 실행에서 이어서")
+        return 5
+    for year in years:
+        feats = await pipe.aggregate_exam(exams[year].id, args.model)
+        write_report(f"exam_{year}", [f.__dict__ for f in feats])
+        print(f"{year}: 공통 특징 {[f.key for f in feats if f.common]}")
+    if not (REPORTS / "holdout.json").exists() or args.redo_holdout:
+        await cmd_holdout(pipe, settings, args)
+    result = await pipe.build_trend(
+        args.university,
+        args.unit,
+        args.model,
+        args.trend_model,
+        basis=args.basis,
+        publish=args.publish,
+    )
+    write_report("trend", result)
+    print(json.dumps(result["summary"], ensure_ascii=False))
+    print("완료")
+    return 0
+
+
 async def cmd_status(pipe: AcceptedWorkPipeline, args: argparse.Namespace) -> None:
     async with pipe.sf() as s:
         works = (
@@ -465,6 +508,14 @@ async def main() -> int:
     p.add_argument("--model", required=True)
     p.add_argument("--trend-model", required=True)
     p.add_argument("--publish", action="store_true")
+    p.add_argument("--basis", default="건국대학교 글로컬캠퍼스 2024·2025학년도 수시 합격작")
+    p = sub.add_parser("run-all", help="무료 할당량에 맞춰 남은 단계를 이어서 실행")
+    p.add_argument("--year", type=int, action="append", dest="years", default=None)
+    p.add_argument("--model", required=True)
+    p.add_argument("--trend-model", required=True)
+    p.add_argument("--count", type=int, default=2, help="홀드아웃 작품 수 (학년도별)")
+    p.add_argument("--publish", action="store_true")
+    p.add_argument("--redo-holdout", action="store_true")
     p.add_argument("--basis", default="건국대학교 글로컬캠퍼스 2024·2025학년도 수시 합격작")
     sub.add_parser("status")
     args = parser.parse_args()
@@ -550,6 +601,8 @@ async def main() -> int:
             )
         elif args.cmd == "status":
             await cmd_status(pipe, args)
+        elif args.cmd == "run-all":
+            return await cmd_run_all(pipe, settings, args)
     except QuotaExhausted as exc:
         print(
             f"무료 할당량 소진으로 멈췄다: {exc.model} {exc.quota_id} (다시 시도 가능: {exc.retry_after}s 후). "

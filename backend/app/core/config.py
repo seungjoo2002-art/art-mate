@@ -309,6 +309,8 @@ class Settings(BaseSettings):
     # 호출 사이 최소 간격 (초, 무료 등급 분당 한도 대응)
     mock_exam_min_call_interval_seconds: float = Field(default=0.0, ge=0, le=120)
     mock_exam_max_output_tokens: int = Field(default=12000, ge=1024, le=65536)
+    # Gemini 3 사고 수준 (빈 값 = 모델 기본, low = 빠르고 토큰 적음). 무료 등급 지연·시간 초과 대응
+    mock_exam_thinking_level: Literal["", "low", "high"] = ""
     # 공통 특징 기준 (검증된 합격 기준이 아니라 초기 설정값): 관찰 비율·최소 관찰 작품 수
     mock_exam_common_min_ratio: float = Field(default=0.6, gt=0, le=1)
     mock_exam_common_min_works: int = Field(default=3, ge=1, le=100)

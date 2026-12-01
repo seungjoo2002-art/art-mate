@@ -233,7 +233,13 @@ def test_parse_features_drops_unknown_keys_and_rejects_many_missing() -> None:
     data = {
         "subject_matter": "x",
         "features": [
-            {"key": k, "observation": "OBSERVED", "evidence": "e", "region": "r"} for k in keys
+            {
+                "key": k,
+                "observation": "OBSERVED" if i < 6 else "NOT_OBSERVED",
+                "evidence": "e",
+                "region": "r",
+            }
+            for i, k in enumerate(keys)
         ]
         + [{"key": "made.up", "observation": "OBSERVED", "evidence": "e", "region": "r"}],
         "new_features": [],
@@ -246,6 +252,39 @@ def test_parse_features_drops_unknown_keys_and_rejects_many_missing() -> None:
     bad = {"features": [{"key": keys[0], "observation": "MAYBE", "evidence": "", "region": ""}]}
     with pytest.raises(prompts.InvalidModelOutput):
         prompts.parse_features(bad, keys[:1])
+
+
+def test_parse_features_rejects_over_marking_and_contradiction() -> None:
+    """변별력: 거의 모든 특징을 OBSERVED로 답하면 다시 요청.
+
+    실제 Flash-Lite 응답에서 확인된 문제."""
+    keys = [f.key for f in FEATURES]
+
+    def answer(observed: set[str]) -> dict:
+        return {
+            "subject_matter": "x",
+            "features": [
+                {
+                    "key": k,
+                    "observation": "OBSERVED" if k in observed else "NOT_OBSERVED",
+                    "evidence": "e",
+                    "region": "r",
+                }
+                for k in keys
+            ],
+            "new_features": [],
+        }
+
+    with pytest.raises(prompts.InvalidModelOutput) as e:
+        prompts.parse_features(answer(set(keys[:20])), keys)
+    assert e.value.code == "LLM_TOO_MANY_OBSERVED"
+    with pytest.raises(prompts.InvalidModelOutput) as e:
+        prompts.parse_features(
+            answer({"comp.full_frame_occupancy", "comp.intentional_negative_space"}), keys
+        )
+    assert e.value.code == "LLM_CONTRADICTION"
+    ok = prompts.parse_features(answer(set(keys[: prompts.MAX_OBSERVED])), keys)
+    assert sum(v["observation"] == "OBSERVED" for v in ok["features"].values()) == 9
 
 
 def test_feedback_validation_forbids_numbers_scores_and_ungrounded_keys() -> None:
