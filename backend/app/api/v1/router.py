@@ -23,6 +23,7 @@ from app.api.v1.endpoints import (
     health,
     lesson_topics,
     meta,
+    mock_exams,
     notifications,
     recordings,
     reference_photos,
@@ -61,6 +62,8 @@ api_v1_router.include_router(growth.staff)
 api_v1_router.include_router(health.router)
 api_v1_router.include_router(lesson_topics.router)
 api_v1_router.include_router(meta.router)
+api_v1_router.include_router(mock_exams.router)
+api_v1_router.include_router(mock_exams.admin)
 api_v1_router.include_router(notifications.router)
 api_v1_router.include_router(recordings.consents)
 api_v1_router.include_router(recordings.router)

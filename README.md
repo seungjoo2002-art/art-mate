@@ -28,6 +28,7 @@
 | 개인 성장 리포트·반복 약점 분석·맞춤 연습 과제(강사 승인·배포) | ✅ v0.7 |
 | F-15 참고작 추천 (강사 확인 우수 사례)·작품 공유 동의·커뮤니티 | ✅ v0.8 |
 | 기능명세서 V2 F-1~F-9 (학생 단독 학습 사이클·텍스트 첨삭·시간 기록·과제 수행·알림) | ✅ v0.9 |
+| 실기 모의고사 1단계 (대학·실기고사 선택 → 응시 → 완성작 제출, 합격작 비교 분석은 준비 중) | ✅ v1.4 |
 | AI 직접 작품 분석·실기 튜터 | 이후 |
 | 입시 합격 가능성 예측 | 장기 |
 
@@ -43,6 +44,7 @@
 ## 문서
 
 - [backend/README.md](backend/README.md) — 설치·실행·테스트·마이그레이션
+- [docs/mock-exam-v1.4.md](docs/mock-exam-v1.4.md) — 실기 모의고사 1단계·분석 구조·ArtCLIP 검토
 - [docs/architecture.md](docs/architecture.md) — 구조와 AI 연동 계획
 - [docs/database-design.md](docs/database-design.md) — 테이블 설계
 - [docs/reference-community-v0.8.md](docs/reference-community-v0.8.md) — 참고작·커뮤니티·공유 동의

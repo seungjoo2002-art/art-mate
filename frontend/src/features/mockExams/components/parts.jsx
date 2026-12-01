@@ -1,0 +1,145 @@
+import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { School, X } from 'lucide-react'
+import { dataStatusBadge, formatLimit, universityTrend } from '../view'
+import styles from '../MockExam.module.css'
+
+/**
+ * 대학 로고: 공식 로고 주소가 있으면 작게, 없거나 못 불러오면 기본 대학 아이콘 (가짜 로고 없음)
+ */
+export function UniversityLogo({ university, size = 36 }) {
+  const [failed, setFailed] = useState(false)
+  const box = { width: size, height: size }
+  if (!university.logo_url || failed) {
+    return (
+      <span className={styles.logo} style={box} aria-hidden>
+        <School size={Math.round(size * 0.55)} />
+      </span>
+    )
+  }
+  return (
+    <img
+      className={styles.logo}
+      style={box}
+      src={university.logo_url}
+      alt={`${university.name} 로고`}
+      onError={() => setFailed(true)}
+    />
+  )
+}
+
+/** 시연용·공식 확인 전 표시 (공식 확인된 데이터는 표시 없음) */
+export function StatusBadge({ status }) {
+  const label = dataStatusBadge(status)
+  if (!label) return null
+  return (
+    <span className={`${styles.status} ${status === 'DEMO' ? styles.demo : ''}`}>{label}</span>
+  )
+}
+
+/** 합격작 경향: 태그 · 태그 + 한두 문장 (수치·그래프 없음) */
+export function TrendText({ trend, note }) {
+  if (!trend) return <p className={styles.trendNote}>{note}</p>
+  return (
+    <div className={styles.trend}>
+      {trend.tags?.length > 0 && <p className={styles.trendTags}>{trend.tags.join(' · ')}</p>}
+      {trend.summary && <p className={styles.trendSummary}>{trend.summary}</p>}
+    </div>
+  )
+}
+
+export function UniversityTrend({ card }) {
+  const t = universityTrend(card)
+  return <TrendText trend={t.note ? null : t} note={t.note} />
+}
+
+/** 제시 소재·문제 이미지 크게 보기 (공개 이미지 주소). 바탕·닫기·Esc로 닫음 */
+export function ImageLightbox({ image, onClose }) {
+  useEffect(() => {
+    if (!image) return undefined
+    const onKey = (e) => e.key === 'Escape' && onClose()
+    const overflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.body.style.overflow = overflow
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [image, onClose])
+  if (!image) return null
+  return createPortal(
+    <div
+      className={styles.lightbox}
+      role="dialog"
+      aria-modal="true"
+      aria-label={image.alt}
+      onClick={onClose}
+    >
+      <button type="button" className={styles.lightboxClose} onClick={onClose} aria-label="닫기" autoFocus>
+        <X size={24} aria-hidden />
+      </button>
+      <img src={image.url} alt={image.alt} className={styles.lightboxImage} />
+      {image.caption && <p className={styles.lightboxCaption}>{image.caption}</p>}
+    </div>,
+    document.body,
+  )
+}
+
+/** 실기 문제 내용 (상세 화면·응시 중 다시 보기 공용). 확인된 항목만 보여 줌 */
+export function ExamProblem({ exam, onZoom }) {
+  const rows = [
+    ['출제 주제', exam.topic],
+    ['제시 소재', exam.materials_text],
+    ['출제 조건', exam.conditions],
+    ['제한 시간', exam.time_limit_minutes ? formatLimit(exam.time_limit_minutes) : null],
+    ['사용 가능 재료', exam.allowed_materials],
+    ['용지 규격', exam.paper_size],
+  ].filter(([, v]) => v)
+  const images = [
+    ...(exam.problem_image_url
+      ? [{ id: 'problem', url: exam.problem_image_url, alt: '실기 문제 이미지', caption: null }]
+      : []),
+    ...exam.materials.map((m, i) => ({
+      id: m.id,
+      url: m.image_url,
+      alt: m.caption || `제시 소재 이미지 ${i + 1}`,
+      caption: m.caption,
+    })),
+  ]
+  return (
+    <div className={styles.problem}>
+      {exam.prompt_text ? (
+        <p className={styles.prompt}>{exam.prompt_text}</p>
+      ) : (
+        <p className={styles.muted}>실기 문제 원문이 아직 등록되지 않았어요.</p>
+      )}
+      {images.length > 0 && (
+        <ul className={styles.imageGrid}>
+          {images.map((img) => (
+            <li key={img.id}>
+              <button
+                type="button"
+                className={styles.imageButton}
+                onClick={() => onZoom(img)}
+                aria-label={`${img.alt} 크게 보기`}
+              >
+                <img src={img.url} alt={img.alt} loading="lazy" />
+              </button>
+              {img.caption && <span className={styles.small}>{img.caption}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {rows.length > 0 && (
+        <dl className={styles.facts}>
+          {rows.map(([k, v]) => (
+            <div key={k} className={styles.fact}>
+              <dt>{k}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </div>
+  )
+}

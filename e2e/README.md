@@ -109,3 +109,19 @@ Remove-NetFirewallRule -DisplayName "ARTMATE mobile test 8020"     # 검수 후 
 
 학교·공용 Wi-Fi처럼 기기끼리 통신이 막힌 망이면 HTTPS 터널(예: Cloudflare Quick Tunnel, 무료·계정 불필요)의 주소를
 `-Origin`으로 넘긴다 (테스트 데이터만 터널을 거친다).
+
+## 로컬 전체 스택 E2E — v1.4 실기 모의고사
+
+같은 서버(`local_server.py`)와 빌드를 쓴다. 먼저 E2E DB에 대학·시연용 카탈로그를 넣는다 (AI 호출 없음).
+
+```bash
+cd backend
+ENV_FILE= APP_ENV=test DATABASE_URL=postgresql://postgres@127.0.0.1:5432/artmate_e2e uv run python -m scripts.mock_exam_catalog data/mock_exam/universities.json
+ENV_FILE= APP_ENV=test DATABASE_URL=postgresql://postgres@127.0.0.1:5432/artmate_e2e uv run python -m scripts.mock_exam_catalog data/mock_exam/demo.json
+python -X utf8 ../e2e/local_mock_exam_flow.py ../e2e-out/tokens.json ../e2e-out/mock
+```
+
+모바일(390px)·데스크톱(1280px): 실기 탭 진입 → 대학 목록(로고 기본 아이콘·경향 준비 중·검색) → 통합 실기(학과 단계 생략) →
+학과별·공동 그룹 → 학년도·전형 자동 선택 → 문제 상세(시연용 안내, 합격작 비노출) → 시작·타이머 → 단계별 다중 업로드·최종 완성작
+선택 → 새로고침 복원 → 임시 저장·이어서 진행 → 제출(점수·수치 없음, 분석 준비 중) → 작품 상세 연결 → 기존 화면 회귀 →
+다른 학생 차단 → 외부 AI 요청 없음. 앱 첫 로딩 영상이 끝날 때까지 기다린 뒤 검사한다.

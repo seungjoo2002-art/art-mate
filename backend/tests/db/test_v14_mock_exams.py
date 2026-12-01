@@ -1,0 +1,529 @@
+"""v1.4 실기 모의고사 1단계: 대학 선택 → 실기고사 선택 → 응시 → 완성작 제출.
+
+- 카탈로그: 가져오기 스크립트(멱등), 대학 검색, 통합 실기·학과별·공동 그룹 분기, 경향(공개분만),
+  DEMO 숨김 설정, 합격작은 '있는지'만
+- 응시: 시작(작품·단계·타이머) · 같은 실기고사 이어서 진행 · 일시정지/재개 · 단계별 다중 사진 ·
+  완성작 지정 검증 · 제출(멱등) · 제한 시간 초과도 제출 · 취소 · 아카이브에서 지운 작품
+- 분리: 학생 응답에 내부 분석 값이 없음, 분석 요청(AI 작업)이 만들어지지 않음, 공개 전·기능 꺼짐
+  상태에서는 피드백이 보이지 않음, 관리자 전용 내부 API
+- 권한: 다른 학생 404, 강사 403
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from pathlib import Path
+
+import httpx
+import pytest
+from sqlalchemy import text
+
+from scripts.mock_exam_catalog import import_catalog
+from tests.db.conftest import Actor
+from tests.db.test_v097_stages import _photo
+from tests.fake_storage import FakeStorage
+
+API = "/api/v1/mock-exams"
+DATA = Path(__file__).resolve().parents[2] / "data" / "mock_exam"
+
+# 학생 응답 어디에도 나오면 안 되는 내부 분석 키
+INTERNAL_KEYS = {
+    "similarity",
+    "cosine",
+    "embedding",
+    "score",
+    "percentile",
+    "rank",
+    "metrics",
+    "metric_distribution",
+    "frequency",
+    "sample_size",
+    "accepted_work_count",
+    "accepted_works",
+    "common_features",
+    "observed_work_ids",
+    "confidence",
+    "analysis_version",
+    "model",
+    "pass_probability",
+    "match_rate",
+    "saturation",
+    "contrast",
+    "edge_density",
+    "entropy",
+}
+
+
+def _keys(value: object) -> set[str]:
+    if isinstance(value, dict):
+        return set(value) | {k for v in value.values() for k in _keys(v)}
+    if isinstance(value, list):
+        return {k for v in value for k in _keys(v)}
+    return set()
+
+
+def assert_student_safe(payload: object) -> None:
+    leaked = _keys(payload) & INTERNAL_KEYS
+    assert not leaked, f"internal keys in student response: {leaked}"
+
+
+@pytest.fixture
+def storage(app) -> FakeStorage:  # type: ignore[no-untyped-def]
+    return app.state.storage
+
+
+@pytest.fixture
+async def catalog(app, client):  # type: ignore[no-untyped-def]
+    async with app.state.database.session_factory() as session:
+        for name in ("universities", "demo"):
+            doc = json.loads((DATA / f"{name}.json").read_text(encoding="utf-8"))
+            await import_catalog(session, doc)
+        await session.commit()
+
+
+async def _sql(app, sql: str, **params):  # type: ignore[no-untyped-def]
+    async with app.state.database.engine.begin() as conn:
+        result = await conn.execute(text(sql), params)
+        return result.all() if result.returns_rows else []
+
+
+async def _get(client: httpx.AsyncClient, actor: Actor, path: str) -> object:
+    response = await client.get(f"{API}{path}", headers=actor.headers)
+    assert response.status_code == 200, response.text
+    assert_student_safe(response.json())
+    return response.json()
+
+
+async def _konkuk_units(client, student) -> dict[str, dict]:  # type: ignore[no-untyped-def]
+    universities = await _get(client, student, "/universities?q=건국")
+    detail = await _get(client, student, f"/universities/{universities[0]['id']}")
+    return {u["kind"]: u for u in detail["units"]}
+
+
+async def _start(client, student, exam_id: str) -> httpx.Response:  # type: ignore[no-untyped-def]
+    return await client.post(f"{API}/attempts", json={"exam_id": exam_id}, headers=student.headers)
+
+
+async def _group_exam(client, student) -> dict:  # type: ignore[no-untyped-def]
+    units = await _konkuk_units(client, student)
+    exams = await _get(client, student, f"/units/{units['GROUP']['id']}/exams")
+    return exams[0]
+
+
+# ============================================================================ 카탈로그
+
+
+async def test_catalog_import_is_idempotent(  # type: ignore[no-untyped-def]
+    app,
+    client,
+    catalog,
+) -> None:
+    async with app.state.database.session_factory() as session:
+        for name in ("universities", "demo"):
+            doc = json.loads((DATA / f"{name}.json").read_text(encoding="utf-8"))
+            stats = await import_catalog(session, doc)
+            assert not any(k.endswith("_created") for k in stats), stats
+        await session.commit()
+    rows = await _sql(app, "SELECT count(*) FROM universities")
+    assert rows[0][0] == 11
+
+
+async def test_university_list_search_and_branches(  # type: ignore[no-untyped-def]
+    client,
+    actors,
+    catalog,
+) -> None:
+    student = await actors.signup()
+    universities = await _get(client, student, "/universities")
+    assert len(universities) == 11
+    assert universities[0]["name"] == "건국대학교"  # 시연 대학을 맨 위에
+    by_name = {u["name"]: u for u in universities}
+
+    konkuk = by_name["건국대학교"]
+    assert konkuk["selection"] == "UNITS"
+    assert konkuk["exam_data"] == "AVAILABLE"
+    assert konkuk["trend"] is None  # 경향 분석 없음 → 화면: '합격작 경향 분석 준비 중'
+    assert konkuk["logo_url"] is None  # 공식 로고 확인 전 → 기본 아이콘
+    assert konkuk["data_status"] == "UNVERIFIED"
+
+    ewha = by_name["이화여자대학교"]
+    assert ewha["exam_data"] == "PREPARING"
+
+    unified = by_name["ART MATE 테스트대학교"]
+    assert unified["selection"] == "UNIFIED"
+    assert unified["data_status"] == "DEMO"
+
+    # 검색: 부분 일치·공백 무시·없는 이름·와일드카드 문자
+    assert [u["name"] for u in await _get(client, student, "/universities?q=건국")] == [
+        "건국대학교"
+    ]
+    assert [u["name"] for u in await _get(client, student, "/universities?q=건 국 대")] == [
+        "건국대학교"
+    ]
+    assert [u["name"] for u in await _get(client, student, "/universities?q=ERICA")] == [
+        "한양대학교 ERICA"
+    ]
+    assert await _get(client, student, "/universities?q=없는대학") == []
+    assert await _get(client, student, "/universities?q=%25") == []
+
+
+async def test_units_departments_and_exams(  # type: ignore[no-untyped-def]
+    client,
+    actors,
+    catalog,
+) -> None:
+    student = await actors.signup()
+    units = await _konkuk_units(client, student)
+    assert set(units) == {"DEPARTMENT", "GROUP"}
+    assert units["DEPARTMENT"]["departments"] == ["[임시] 학과 A"]
+    # 여러 학과가 같은 실기고사를 공유
+    assert units["GROUP"]["departments"] == ["[임시] 학과 B", "[임시] 학과 C"]
+    assert units["GROUP"]["exam_count"] == 2
+
+    dept_exams = await _get(client, student, f"/units/{units['DEPARTMENT']['id']}/exams")
+    # 최신 학년도 먼저, 학년도·수시정시가 다르면 다른 실기고사
+    assert [(e["admission_year"], e["track_label"]) for e in dept_exams] == [
+        (2026, "정시"),
+        (2025, "수시"),
+    ]
+    group_exams = await _get(client, student, f"/units/{units['GROUP']['id']}/exams")
+    # 같은 학년도·전형에 실기 문제 2개 → 고유 ID로 구분
+    assert len({e["id"] for e in group_exams}) == 2
+    assert {e["admission_year"] for e in group_exams} == {2026}
+    exam = group_exams[0]
+    assert exam["has_accepted_works"] is False
+    assert exam["topic"] is None and exam["materials_text"] is None  # 없는 정보는 채우지 않음
+    assert exam["data_status"] == "DEMO"
+
+    detail = await _get(client, student, f"/exams/{exam['id']}")
+    assert detail["university"]["name"] == "건국대학교"
+    assert detail["unit"]["departments"] == ["[임시] 학과 B", "[임시] 학과 C"]
+    assert detail["materials"] == []
+    assert detail["source_note"] is None
+    assert "실제 건국대학교 출제 문제가 아닙니다" in detail["prompt_text"]
+
+    missing = await client.get(f"{API}/exams/{uuid.uuid4()}", headers=student.headers)
+    assert missing.status_code == 404
+
+
+async def test_trend_only_published_and_accepted_works_as_flag(  # type: ignore[no-untyped-def]
+    app,
+    client,
+    actors,
+    catalog,
+) -> None:
+    student = await actors.signup()
+    units = await _konkuk_units(client, student)
+    unit_id = units["GROUP"]["id"]
+    uni_id = (await _get(client, student, "/universities?q=건국"))[0]["id"]
+    await _sql(
+        app,
+        "INSERT INTO trend_summaries (id, university_id, unit_id, tags, summary, status) VALUES "
+        "(gen_random_uuid(), :u, :unit, ARRAY['초안'], '초안 요약', 'DRAFT')",
+        u=uni_id,
+        unit=unit_id,
+    )
+    assert (await _konkuk_units(client, student))["GROUP"]["trend"] is None
+    await _sql(
+        app,
+        "INSERT INTO trend_summaries (id, university_id, unit_id, tags, summary, status, "
+        "published_at) VALUES (gen_random_uuid(), :u, :unit, ARRAY['태그1','태그2'], "
+        "'공개 요약', 'PUBLISHED', now())",
+        u=uni_id,
+        unit=unit_id,
+    )
+    group = (await _konkuk_units(client, student))["GROUP"]
+    assert group["trend"] == {"tags": ["태그1", "태그2"], "summary": "공개 요약"}
+    card = (await _get(client, student, "/universities?q=건국"))[0]
+    assert card["unit_trends_available"] is True
+    assert card["trend"] is None  # 대학 전체 경향은 없음
+
+    # 합격작: 학생에게는 여부만 (이미지·개수·특징 없음)
+    exam_id = (await _get(client, student, f"/units/{unit_id}/exams"))[0]["id"]
+    for i in range(2):
+        await _sql(
+            app,
+            "INSERT INTO accepted_works (id, exam_id, original_path, sha256, source, "
+            "usage_rights, status, data_status) VALUES (gen_random_uuid(), :e, :p, :h, "
+            "'test', 'test', 'ACTIVE', 'DEMO')",
+            e=exam_id,
+            p=f"accepted/{i}.png",
+            h=f"{i:064d}",
+        )
+    await _sql(
+        app,
+        "INSERT INTO exam_common_features (id, exam_id, feature_key, category, frequency, "
+        "sample_size, analysis_version, computed_at, observed_work_ids) VALUES "
+        "(gen_random_uuid(), :e, 'color.variety', 'COLOR_USE', 2, 2, 't1', now(), '{}')",
+        e=exam_id,
+    )
+    detail = await _get(client, student, f"/exams/{exam_id}")
+    assert detail["has_accepted_works"] is True
+    assert "accepted" not in json.dumps(detail).replace("has_accepted_works", "")
+
+    # 내부 현황은 관리자만
+    path = f"/api/v1/admin/mock-exams/exams/{exam_id}/internal"
+    assert (await client.get(path, headers=student.headers)).status_code == 403
+    admin = await actors.admin()
+    internal = await client.get(path, headers=admin.headers)
+    assert internal.status_code == 200, internal.text
+    assert internal.json()["accepted_work_count"] == 2
+    assert internal.json()["common_features"][0]["frequency"] == 2
+    assert internal.json()["analysis_enabled"] is False
+
+
+async def test_demo_hidden_when_disabled(  # type: ignore[no-untyped-def]
+    app,
+    client,
+    actors,
+    catalog,
+) -> None:
+    student = await actors.signup()
+    exam = await _group_exam(client, student)
+    app.state.settings = app.state.settings.model_copy(update={"mock_exam_show_demo": False})
+    universities = await _get(client, student, "/universities")
+    assert "ART MATE 테스트대학교" not in {u["name"] for u in universities}
+    konkuk = next(u for u in universities if u["name"] == "건국대학교")
+    assert konkuk["exam_data"] == "PREPARING"
+    assert (await _get(client, student, f"/universities/{konkuk['id']}"))["units"] == []
+    assert (
+        await client.get(f"{API}/exams/{exam['id']}", headers=student.headers)
+    ).status_code == 404
+    assert (await _start(client, student, exam["id"])).status_code == 404
+
+
+async def test_only_students(client, actors, catalog) -> None:  # type: ignore[no-untyped-def]
+    instructor = await actors.signup("INSTRUCTOR")
+    assert (await client.get(f"{API}/universities", headers=instructor.headers)).status_code == 403
+    anonymous = actors.anonymous_token()
+    assert (await client.get(f"{API}/universities", headers=anonymous.headers)).status_code == 403
+    assert (await client.get(f"{API}/universities")).status_code == 401
+
+
+# ============================================================================ 응시
+
+
+async def test_attempt_full_flow(  # type: ignore[no-untyped-def]
+    app,
+    client,
+    actors,
+    catalog,
+    storage,
+) -> None:
+    student = await actors.signup()
+    exam = await _group_exam(client, student)
+
+    started = await _start(client, student, exam["id"])
+    assert started.status_code == 201, started.text
+    attempt = started.json()
+    assert_student_safe(attempt)
+    assert attempt["status"] == "IN_PROGRESS"
+    assert attempt["exam"]["id"] == exam["id"]
+    assert attempt["timer"]["state"] == "RUNNING"
+    assert attempt["time_limit_minutes"] == 240
+    assert attempt["comparison"] == {"enabled": False, "status": "PREPARING"}
+    assert attempt["feedback"] is None
+
+    # 작품: 모의고사 분류, 실기고사 정보, 스케치·중간·완성 단계
+    artwork_id = attempt["artwork_id"]
+    artwork = (await client.get(f"/api/v1/artworks/{artwork_id}", headers=student.headers)).json()
+    assert artwork["work_category"] == "MOCK_EXAM"
+    assert artwork["practical_type"] == "BASIC_DESIGN"
+    assert artwork["time_limit_minutes"] == 240
+    assert "건국대학교 2026학년도 정시 실기 모의고사" in artwork["title"]
+    stages = artwork["stage_plan"]
+    assert [s["name"] for s in stages] == ["스케치", "중간", "완성"]
+
+    # 같은 실기고사를 다시 시작하면 이어서 진행 (새 작품 없음)
+    again = await _start(client, student, exam["id"])
+    assert again.status_code == 200
+    assert again.json()["id"] == attempt["id"]
+
+    # 임시 저장 = 타이머 일시정지 → 다시 열면 서버 기준으로 복원 → 재개
+    timer_path = f"/api/v1/artworks/{artwork_id}/timer/events"
+    paused = await client.post(timer_path, json={"event": "PAUSE"}, headers=student.headers)
+    assert paused.status_code == 200, paused.text
+    reopened = await _get(client, student, f"/attempts/{attempt['id']}")
+    assert reopened["timer"]["state"] == "PAUSED"
+    resumed = await client.post(timer_path, json={"event": "RESUME"}, headers=student.headers)
+    assert resumed.status_code == 200
+
+    # 단계별 사진 (스케치 1장, 중간 생략, 완성 2장)
+    sketch = await _photo(client, storage, student, artwork_id, stage_id=stages[0]["id"])
+    assert sketch.status_code == 200, sketch.text
+    finals = []
+    for _ in range(2):
+        r = await _photo(client, storage, student, artwork_id, stage_id=stages[2]["id"])
+        assert r.status_code == 200, r.text
+        finals.append(r.json()["id"])
+
+    submit = f"{API}/attempts/{attempt['id']}/submit"
+    # 완성 단계가 아닌 사진·없는 사진은 최종 완성작이 될 수 없음
+    for photo_id in (sketch.json()["id"], str(uuid.uuid4())):
+        bad = await client.post(submit, json={"final_photo_id": photo_id}, headers=student.headers)
+        assert bad.status_code == 409
+        assert bad.json()["error"]["code"] == "MOCK_EXAM_FINAL_PHOTO_INVALID"
+
+    done = await client.post(submit, json={"final_photo_id": finals[1]}, headers=student.headers)
+    assert done.status_code == 200, done.text
+    result = done.json()
+    assert_student_safe(result)
+    assert result["status"] == "SUBMITTED"
+    assert result["final_photo_id"] == finals[1]
+    assert result["timer"]["state"] == "STOPPED"
+    assert result["elapsed_seconds"] is not None
+    assert result["over_time_limit"] is False
+    assert result["comparison"]["enabled"] is False
+    assert result["feedback"] is None
+
+    artwork = (await client.get(f"/api/v1/artworks/{artwork_id}", headers=student.headers)).json()
+    assert artwork["work_status"] == "COMPLETED"
+
+    # 다시 보내도 같은 결과 (멱등), 다른 사진으로 바꾸기는 거부
+    same = await client.post(submit, json={"final_photo_id": finals[1]}, headers=student.headers)
+    assert same.status_code == 200
+    other = await client.post(submit, json={"final_photo_id": finals[0]}, headers=student.headers)
+    assert other.status_code == 409
+    assert other.json()["error"]["code"] == "MOCK_EXAM_NOT_IN_PROGRESS"
+
+    # 기록
+    in_progress = await _get(client, student, "/attempts?status=IN_PROGRESS")
+    assert in_progress == []
+    submitted = await _get(client, student, "/attempts?status=SUBMITTED")
+    assert [a["id"] for a in submitted] == [attempt["id"]]
+    assert submitted[0]["university"]["name"] == "건국대학교"
+
+    # 1단계: 제출해도 AI 분석·외부 전송 작업이 만들어지지 않음
+    assert (await _sql(app, "SELECT count(*) FROM ai_processing_jobs"))[0][0] == 0
+    assert (await _sql(app, "SELECT count(*) FROM mock_exam_internal_analyses"))[0][0] == 0
+
+    # 같은 실기고사 재응시 → 새 응시
+    retry = await _start(client, student, exam["id"])
+    assert retry.status_code == 201
+    assert retry.json()["id"] != attempt["id"]
+
+
+async def test_over_time_limit_still_submits(  # type: ignore[no-untyped-def]
+    app,
+    client,
+    actors,
+    catalog,
+    storage,
+) -> None:
+    student = await actors.signup()
+    exam = await _group_exam(client, student)
+    attempt = (await _start(client, student, exam["id"])).json()
+    # 시작 시각을 5시간 전으로 (제한 4시간)
+    await _sql(
+        app,
+        "UPDATE artwork_timer_events SET occurred_at = now() - interval '5 hours' "
+        "WHERE artwork_id = :a",
+        a=attempt["artwork_id"],
+    )
+    reopened = await _get(client, student, f"/attempts/{attempt['id']}")
+    assert reopened["timer"]["over_time_limit"] is True
+    final_stage = (
+        reopened
+        and (
+            await client.get(f"/api/v1/artworks/{attempt['artwork_id']}", headers=student.headers)
+        ).json()["stage_plan"][2]
+    )
+    photo = await _photo(
+        client, storage, student, attempt["artwork_id"], stage_id=final_stage["id"]
+    )
+    assert photo.status_code == 200, photo.text  # 시간 초과여도 업로드 가능
+    done = await client.post(
+        f"{API}/attempts/{attempt['id']}/submit",
+        json={"final_photo_id": photo.json()["id"]},
+        headers=student.headers,
+    )
+    assert done.status_code == 200, done.text
+    assert done.json()["over_time_limit"] is True
+    assert done.json()["elapsed_seconds"] >= 5 * 3600 - 5
+
+
+async def test_abandon_and_deleted_artwork(  # type: ignore[no-untyped-def]
+    app,
+    client,
+    actors,
+    catalog,
+) -> None:
+    student = await actors.signup()
+    exam = await _group_exam(client, student)
+    attempt = (await _start(client, student, exam["id"])).json()
+
+    cancelled = await client.delete(f"{API}/attempts/{attempt['id']}", headers=student.headers)
+    assert cancelled.status_code == 204
+    gone = await client.get(f"/api/v1/artworks/{attempt['artwork_id']}", headers=student.headers)
+    assert gone.status_code == 404
+    assert (
+        await client.get(f"{API}/attempts/{attempt['id']}", headers=student.headers)
+    ).status_code == 404
+    assert await _get(client, student, "/attempts") == []
+
+    # 아카이브에서 작품을 지운 진행 중 응시 → 같은 실기고사를 새로 시작할 수 있음
+    second = (await _start(client, student, exam["id"])).json()
+    deleted = await client.delete(
+        f"/api/v1/artworks/{second['artwork_id']}", headers=student.headers
+    )
+    assert deleted.status_code == 204
+    third = await _start(client, student, exam["id"])
+    assert third.status_code == 201, third.text
+    assert third.json()["id"] not in {attempt["id"], second["id"]}
+
+
+async def test_other_student_cannot_access(  # type: ignore[no-untyped-def]
+    client,
+    actors,
+    catalog,
+    storage,
+) -> None:
+    owner = await actors.signup()
+    other = await actors.signup()
+    exam = await _group_exam(client, owner)
+    attempt = (await _start(client, owner, exam["id"])).json()
+    base = f"{API}/attempts/{attempt['id']}"
+    assert (await client.get(base, headers=other.headers)).status_code == 404
+    assert (await client.delete(base, headers=other.headers)).status_code == 404
+    submit = await client.post(
+        f"{base}/submit", json={"final_photo_id": str(uuid.uuid4())}, headers=other.headers
+    )
+    assert submit.status_code == 404
+    artwork = await client.get(f"/api/v1/artworks/{attempt['artwork_id']}", headers=other.headers)
+    assert artwork.status_code == 404
+    upload = await _photo(client, storage, other, attempt["artwork_id"])
+    assert upload.status_code == 404
+    assert await _get(client, other, "/attempts") == []
+
+
+async def test_feedback_hidden_until_published_and_enabled(  # type: ignore[no-untyped-def]
+    app,
+    client,
+    actors,
+    catalog,
+    storage,
+) -> None:
+    """공개된 피드백 행이 있어도 1단계(분석 꺼짐)에서는 학생에게 보이지 않는다."""
+    student = await actors.signup()
+    exam = await _group_exam(client, student)
+    attempt = (await _start(client, student, exam["id"])).json()
+    stages = (
+        await client.get(f"/api/v1/artworks/{attempt['artwork_id']}", headers=student.headers)
+    ).json()["stage_plan"]
+    photo = await _photo(client, storage, student, attempt["artwork_id"], stage_id=stages[2]["id"])
+    await client.post(
+        f"{API}/attempts/{attempt['id']}/submit",
+        json={"final_photo_id": photo.json()["id"]},
+        headers=student.headers,
+    )
+    await _sql(
+        app,
+        "INSERT INTO mock_exam_feedbacks (id, attempt_id, common_traits, similarities, "
+        "differences, suggestions, status, published_at) VALUES (gen_random_uuid(), :a, "
+        "'c', 's', 'd', 'g', 'PUBLISHED', now())",
+        a=attempt["id"],
+    )
+    detail = await _get(client, student, f"/attempts/{attempt['id']}")
+    assert detail["feedback"] is None
+    assert detail["comparison"] == {"enabled": False, "status": "PREPARING"}

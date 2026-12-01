@@ -34,6 +34,12 @@ import ProfileEditPage from '../features/auth/pages/ProfileEditPage'
 import SetupPage from '../features/auth/pages/SetupPage'
 import SignupPage from '../features/auth/pages/SignupPage'
 import NotificationsPage from '../features/notifications/pages/NotificationsPage'
+import AttemptPage from '../features/mockExams/pages/AttemptPage'
+import AttemptResultPage from '../features/mockExams/pages/AttemptResultPage'
+import ExamDetailPage from '../features/mockExams/pages/ExamDetailPage'
+import ExamSelectPage from '../features/mockExams/pages/ExamSelectPage'
+import MockExamHomePage from '../features/mockExams/pages/MockExamHomePage'
+import UniversitySelectPage from '../features/mockExams/pages/UniversitySelectPage'
 import NotFoundPage from '../pages/NotFoundPage'
 import ExamProgressPage from '../pages/exam/ExamProgressPage'
 import ExamResultPage from '../pages/exam/ExamResultPage'
@@ -139,6 +145,13 @@ export const router = createBrowserRouter([
           { path: '/growth/reports/:reportId', element: <GrowthReportPage /> },
           { path: '/growth/recommendations', element: <RecommendationsPage /> },
           { path: '/growth/recommendations/:recommendationId', element: <RecommendationPage /> },
+          // v1.4 실기 모의고사: 대학 → 학과·실기 그룹 → 학년도·전형·문제 → 응시 → 제출
+          { path: '/mock-exams', element: <MockExamHomePage /> },
+          { path: '/mock-exams/universities', element: <UniversitySelectPage /> },
+          { path: '/mock-exams/universities/:universityId', element: <ExamSelectPage /> },
+          { path: '/mock-exams/exams/:examId', element: <ExamDetailPage /> },
+          { path: '/mock-exams/attempts/:attemptId', element: <AttemptPage /> },
+          { path: '/mock-exams/attempts/:attemptId/result', element: <AttemptResultPage /> },
         ],
       },
     ],

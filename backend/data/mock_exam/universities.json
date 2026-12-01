@@ -1,0 +1,15 @@
+{
+  "_comment": "실기 모의고사 대학 후보 (v1.4). 모두 UNVERIFIED: 공식 모집요강으로 미대 실기 시행 여부·캠퍼스·모집단위를 확인하기 전이다. 로고는 공식 UI 자료의 이용 조건을 확인한 뒤 logo_url/logo_source에 넣는다 (그 전에는 기본 아이콘). 실기 단위·실기고사는 공식 확인 후 추가한다.",
+  "universities": [
+    {"slug": "konkuk", "name": "건국대학교", "sort_order": 1},
+    {"slug": "ewha", "name": "이화여자대학교", "sort_order": 10},
+    {"slug": "kookmin", "name": "국민대학교", "sort_order": 10},
+    {"slug": "snu", "name": "서울대학교", "sort_order": 10},
+    {"slug": "seoultech", "name": "서울과학기술대학교", "sort_order": 10},
+    {"slug": "skku", "name": "성균관대학교", "sort_order": 10},
+    {"slug": "cau", "name": "중앙대학교", "sort_order": 10},
+    {"slug": "khu", "name": "경희대학교", "sort_order": 10},
+    {"slug": "hanyang-erica", "name": "한양대학교 ERICA", "sort_order": 10},
+    {"slug": "sookmyung", "name": "숙명여자대학교", "sort_order": 10}
+  ]
+}

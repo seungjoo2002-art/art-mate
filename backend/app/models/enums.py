@@ -944,3 +944,108 @@ EXPRESSION_METHOD_LABELS: dict[ExpressionMethod, str] = {
     ExpressionMethod.REARRANGE: "재배치",
     ExpressionMethod.OTHER: "기타",
 }
+
+
+# ============================================================================ 실기 모의고사 (v1.4)
+
+
+class CatalogDataStatus(StrEnum):
+    """대학·모집단위·실기고사·합격작 데이터의 검증 상태 (v1.4 실기 모의고사).
+
+    - VERIFIED: 공식 모집요강·공식 자료로 확인한 실제 입시 정보
+    - UNVERIFIED: 후보로 등록했지만 공식 확인 전 (실제 입시 정보로 단정하지 않음)
+    - DEMO: 화면 시연·테스트용 임시 데이터 (실제 입시 정보가 아님, 화면에 항상 표시)
+    """
+
+    VERIFIED = "VERIFIED"
+    UNVERIFIED = "UNVERIFIED"
+    DEMO = "DEMO"
+
+
+class ExamUnitKind(StrEnum):
+    """실기 모집단위 유형. 같은 실기고사를 보는 학과 묶음이 하나의 단위다."""
+
+    DEPARTMENT = "DEPARTMENT"  # 학과별 개별 실기
+    GROUP = "GROUP"  # 여러 학과가 같은 실기고사를 공유
+    COLLEGE = "COLLEGE"  # 학부(대학) 단위 실기
+    UNIFIED = "UNIFIED"  # 대학 전체 통합 실기 (학과 선택 단계 생략)
+
+
+class AdmissionTrack(StrEnum):
+    EARLY = "EARLY"  # 수시
+    REGULAR = "REGULAR"  # 정시
+
+
+ADMISSION_TRACK_LABELS: dict[AdmissionTrack, str] = {
+    AdmissionTrack.EARLY: "수시",
+    AdmissionTrack.REGULAR: "정시",
+}
+
+
+class MockExamAttemptStatus(StrEnum):
+    IN_PROGRESS = "IN_PROGRESS"
+    SUBMITTED = "SUBMITTED"
+    ABANDONED = "ABANDONED"
+
+
+class AcceptedWorkStatus(StrEnum):
+    """합격작 이미지 사용 상태. EXCLUDED: 품질·권리 문제로 분석에서 제외 (행은 보존)."""
+
+    ACTIVE = "ACTIVE"
+    EXCLUDED = "EXCLUDED"
+
+
+class AnalysisRunStatus(StrEnum):
+    """내부 분석 결과 1건의 상태 (합격작·학생 작품 공통)."""
+
+    PENDING = "PENDING"
+    SUCCEEDED = "SUCCEEDED"
+    FAILED = "FAILED"
+    UNRELIABLE = "UNRELIABLE"  # 이미지 품질·작품 영역 검출 실패 → 값을 신뢰하지 않음
+
+
+class PublicationStatus(StrEnum):
+    """학생에게 보여 줄 글(경향 요약·비교 피드백)의 공개 상태."""
+
+    DRAFT = "DRAFT"
+    PUBLISHED = "PUBLISHED"
+    HIDDEN = "HIDDEN"
+
+
+class ArtFeatureCategory(StrEnum):
+    """합격작·학생 작품의 미술적 특징 분류 (표준 분류 체계의 상위 범주, 값 추가만)."""
+
+    COLOR_USE = "COLOR_USE"  # 색채 활용 방식
+    COLOR_SCHEME = "COLOR_SCHEME"  # 색상 조합
+    COMPOSITION = "COMPOSITION"  # 구도 유형
+    DYNAMISM = "DYNAMISM"  # 역동적인 화면 구성
+    EYE_FLOW = "EYE_FLOW"  # 시선의 흐름
+    FOCAL_EMPHASIS = "FOCAL_EMPHASIS"  # 주제부 강조 방식
+    PLACEMENT = "PLACEMENT"  # 소재 배치
+    TRANSFORMATION = "TRANSFORMATION"  # 소재의 과장·형태 변형
+    RELATION = "RELATION"  # 물체 간 관계
+    SPACE_VOLUME = "SPACE_VOLUME"  # 공간감·입체감
+    MATERIAL_TEXTURE = "MATERIAL_TEXTURE"  # 재질 표현
+    NEGATIVE_SPACE = "NEGATIVE_SPACE"  # 여백 활용
+    DETAIL = "DETAIL"  # 세부 묘사 방식
+    TECHNIQUE = "TECHNIQUE"  # 독특한 표현 기법
+    OTHER = "OTHER"  # 사전에 정의하지 않은 새 특징
+
+
+ART_FEATURE_CATEGORY_LABELS: dict[ArtFeatureCategory, str] = {
+    ArtFeatureCategory.COLOR_USE: "색채 활용 방식",
+    ArtFeatureCategory.COLOR_SCHEME: "색상 조합",
+    ArtFeatureCategory.COMPOSITION: "구도 유형",
+    ArtFeatureCategory.DYNAMISM: "역동적인 화면 구성",
+    ArtFeatureCategory.EYE_FLOW: "시선의 흐름",
+    ArtFeatureCategory.FOCAL_EMPHASIS: "주제부 강조 방식",
+    ArtFeatureCategory.PLACEMENT: "소재 배치",
+    ArtFeatureCategory.TRANSFORMATION: "소재의 과장 및 형태 변형",
+    ArtFeatureCategory.RELATION: "물체 간 관계",
+    ArtFeatureCategory.SPACE_VOLUME: "공간감 및 입체감",
+    ArtFeatureCategory.MATERIAL_TEXTURE: "재질 표현",
+    ArtFeatureCategory.NEGATIVE_SPACE: "여백 활용",
+    ArtFeatureCategory.DETAIL: "세부 묘사 방식",
+    ArtFeatureCategory.TECHNIQUE: "독특한 표현 기법",
+    ArtFeatureCategory.OTHER: "기타 (새로 발견한 특징)",
+}
