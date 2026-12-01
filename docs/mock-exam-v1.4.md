@@ -148,6 +148,9 @@ universities ─┬─< departments ─┐
 
 ## 6. 대학·학과 데이터
 
+> 실제 데이터 작성·등록 절차, JSON 템플릿, 합격작·학생 작품 이미지 등록 방법: **[mock-exam-data-guide.md](mock-exam-data-guide.md)**
+> (템플릿 `backend/data/mock_exam/templates/`, 검사 `scripts/mock_exam_validate.py`, 합격작 파일은 `data/mock_exam/private/` — 커밋 안 됨)
+
 - 데이터는 `backend/data/mock_exam/*.json` → `uv run python -m scripts.mock_exam_catalog <file> [--dry-run]`
   (멱등 upsert, 삭제 없음). 실제 건국대 학과·그룹·기출 문제·제시 소재가 오면 JSON만 추가하면 되고 **프론트 수정은 필요 없다**.
 - 대학 후보 10곳(요청에 따라 축소): 건국대학교, 이화여자대학교, 국민대학교, 서울대학교, 서울과학기술대학교, 성균관대학교,
@@ -231,7 +234,9 @@ scikit-image, scikit-learn — GPU 불필요. 분석은 API가 아니라 Worker�
 
 ## 10. 테스트
 
-- 백엔드 `tests/db/test_v14_mock_exams.py` (16): 가져오기 멱등, 검색·정렬·분기, 단위·학과·같은 학년도 다중 문제,
+- 백엔드 `tests/test_mock_exam_validate.py` (5, DB 없음): 현재 데이터 파일 통과, 템플릿 자리표시자 거부·채우면 통과,
+  카탈로그 오류 11종·합격작 목록 오류 5종 검출, 템플릿의 임시 단위 숨기기 이름이 `demo.json`과 일치.
+- 백엔드 `tests/db/test_v14_mock_exams.py` (17, +실제 데이터로 임시 데이터 교체): 가져오기 멱등, 검색·정렬·분기, 단위·학과·같은 학년도 다중 문제,
   경향 공개분만·합격작 여부만, DEMO 숨김, **테스트 대학 운영 환경 숨김·가져오기 거부**, 학생 전용, 응시 전체 흐름(이어서·일시정지/재개·
   단계 사진·완성작 검증·제출 멱등·재응시), 제한 시간 초과 제출, 취소·아카이브 삭제 후 재시작, **제출 작품의 아카이브 조회·수정·
   강사 첨삭 기록/수정/삭제·사진 잠금/재열기/교체/삭제·작품 삭제**, 다른 학생 404, 내부 키 비노출·AI 작업 미생성·피드백 비노출,
@@ -242,8 +247,9 @@ scikit-image, scikit-learn — GPU 불필요. 분석은 API가 아니라 Worker�
 
 ## 11. 다음 단계
 
-1. 건국대 실제 학과·실기 그룹·기출 문제·제시 소재 JSON 작성 → `VERIFIED`로 가져오기, DEMO 숨김
-2. 대학 홍보팀 서면 승인 후 로고 등록 (§6 표)
-3. 합격작 업로드 경로(비공개 버킷·권리 확인)와 전처리·OpenCV Worker
-4. Gemini 특징 추출 프롬프트·스키마, 표준 특징 분류 초안, §9 검증
-5. 학생 작품 외부 전송 동의 화면·한도 → `MOCK_EXAM_ANALYSIS_ENABLED`
+1. 건국대 실제 학과·실기 그룹·기출 문제·제시 소재 JSON 작성(템플릿) → 검사 → `VERIFIED`로 가져오기, DEMO 숨김
+2. 합격작 비공개 버킷·업로드 스크립트 (목록 파일 `accepted_works.json` 형식 그대로 사용)
+3. 대학 홍보팀 서면 승인 후 로고 등록 (§6 표) — 그 전까지 기본 아이콘
+4. 전처리·OpenCV Worker
+5. Gemini 특징 추출 프롬프트·스키마, 표준 특징 분류 초안, §9 검증
+6. 학생 작품 외부 전송 동의 화면·한도 → `MOCK_EXAM_ANALYSIS_ENABLED`

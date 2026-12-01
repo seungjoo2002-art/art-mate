@@ -742,3 +742,57 @@ async def test_student_api_schemas_have_no_internal_fields(client) -> None:  # t
         spec["paths"][admin_paths[0]]["get"]["responses"]["200"], components, set()
     )
     assert {"accepted_work_count", "metric_distribution", "frequency"} <= admin_props
+
+
+async def test_real_data_template_replaces_demo(  # type: ignore[no-untyped-def]
+    app,
+    client,
+    actors,
+    catalog,
+    storage,
+) -> None:
+    """실제 데이터(템플릿을 채운 JSON)를 가져오면 건국대 임시 단위는 숨겨지고 실제 단위가 보인다.
+    임시 문제로 이미 응시한 기록은 학생 기록에 그대로 남는다. 다시 가져와도 중복이 생기지 않는다."""
+    from tests.test_mock_exam_validate import filled_catalog
+
+    student = await actors.signup()
+    demo_exam = await _group_exam(client, student)
+    old = (await _start(client, student, demo_exam["id"])).json()
+
+    real = filled_catalog()
+    for _ in range(2):
+        async with app.state.database.session_factory() as session:
+            await import_catalog(session, real)
+            await session.commit()
+
+    units = await _konkuk_units(client, student)
+    assert set(units) == {"DEPARTMENT", "GROUP"}
+    names = {u["name"] for u in (await _get(client, student, "/universities?q=건국"))[0:1]}
+    assert names == {"건국대학교"}
+    konkuk = (await _get(client, student, "/universities?q=건국"))[0]
+    assert konkuk["data_status"] == "VERIFIED"
+    detail = await _get(client, student, f"/universities/{konkuk['id']}")
+    assert [u["name"] for u in detail["units"]] == [
+        "커뮤니케이션디자인학과",
+        "디자인대학 공동 실기",
+    ]
+    assert detail["units"][1]["trend"] is None  # DRAFT 경향은 학생에게 안 보임
+    exams = await _get(client, student, f"/units/{units['DEPARTMENT']['id']}/practical-exams")
+    assert [(e["title"], e["data_status"]) for e in exams] == [("기초디자인 (1교시)", "VERIFIED")]
+    exam = await _get(client, student, f"/practical-exams/{exams[0]['id']}")
+    assert exam["materials"][0]["image_url"].startswith("https://")
+    assert exam["time_limit_minutes"] == 300
+
+    unified = next(
+        u for u in await _get(client, student, "/universities") if u["name"] == "예시통합대학교"
+    )
+    assert unified["selection"] == "UNIFIED"
+
+    # 숨긴 임시 문제: 새로 시작은 못 하지만 이미 한 응시 기록은 남음
+    assert (await _start(client, student, demo_exam["id"])).status_code == 404
+    record = await _get(client, student, f"/attempts/{old['id']}")
+    assert record["exam"]["id"] == demo_exam["id"]
+    counts = await _sql(
+        app, "SELECT count(*) FROM exam_units WHERE name = '커뮤니케이션디자인학과'"
+    )
+    assert counts[0][0] == 1

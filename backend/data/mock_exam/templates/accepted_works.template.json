@@ -1,0 +1,19 @@
+{
+  "_comment": "합격작 이미지 목록 템플릿. 이 파일과 이미지는 저장소에 올리지 않는다 → data/mock_exam/private/ 아래에 둔다 (.gitignore). file은 이 JSON이 있는 폴더 기준 경로. exam의 5개 값은 카탈로그 JSON의 대학 slug·단위 name·학년도·전형·title과 글자까지 같아야 한다. 검사: uv run python -m scripts.mock_exam_validate --accepted-works data/mock_exam/private/accepted_works.json --catalog data/mock_exam/real/konkuk.json. 작성법: docs/mock-exam-data-guide.md §4",
+  "accepted_works": [
+    {
+      "exam": {
+        "university_slug": "konkuk",
+        "unit_name": "<카탈로그의 단위 name 그대로>",
+        "admission_year": 2026,
+        "track": "REGULAR",
+        "exam_title": "<카탈로그의 실기고사 title 그대로>"
+      },
+      "file": "images/konkuk/2026-REGULAR/<파일명, 예: 001.jpg>",
+      "source": "<이미지 출처, 예: ○○미술학원 제공 (2026-12-15 수령)>",
+      "usage_rights": "<이용 권한, 예: 학원·작성자 서면 동의 — 내부 분석용, 외부 공개 금지>",
+      "data_status": "VERIFIED",
+      "note": null
+    }
+  ]
+}

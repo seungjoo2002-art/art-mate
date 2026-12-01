@@ -4,6 +4,7 @@
     uv run python -m scripts.mock_exam_catalog data/mock_exam/demo.json --dry-run
     uv run python -m scripts.mock_exam_catalog data/mock_exam/test_only.json   # 개발·테스트 DB만
 
+가져오기 전에 형식을 검사한다 (오류가 있으면 DB에 쓰지 않음, 단독 실행: scripts.mock_exam_validate).
 slug가 `test-`로 시작하는 대학은 테스트 전용이다. APP_ENV가 staging/production이면 가져오지 않는다
 (서비스도 그 환경에서는 숨긴다).
 
@@ -66,6 +67,7 @@ from app.models.mock_exam import (
     University,
 )
 from app.services.mock_exams import TEST_ONLY_SLUG_PREFIX
+from scripts.mock_exam_validate import validate_catalog
 
 UNIVERSITY_FIELDS = ("name", "campus", "logo_url", "logo_source", "source_note", "sort_order")
 UNIT_FIELDS = ("description", "sort_order", "is_active")
@@ -165,6 +167,12 @@ async def import_catalog(session: AsyncSession, doc: dict[str, Any]) -> Counter:
                     )
                 )
             ).scalar_one_or_none()
+            if unit is None and "kind" not in x:
+                # 숨기기만 하는 항목({"name", "is_active": false})인데 단위가 없으면 건너뜀
+                if x.get("is_active") is False:
+                    stats["units_skipped"] += 1
+                    continue
+                raise ValueError(f"new unit needs kind: {u['slug']} / {x['name']}")
             if unit is None:
                 unit = ExamUnit(
                     university_id=university.id,
@@ -223,6 +231,9 @@ async def import_catalog(session: AsyncSession, doc: dict[str, Any]) -> Counter:
                             last_year=d.get("last_year"),
                         )
                     )
+                    # 바로 반영: 같은 학과가 다시 나와도 위 조회가 찾게
+                    # (first_year NULL끼리는 유니크 제약이 중복을 못 막는다)
+                    await session.flush()
                     stats["unit_departments_created"] += 1
                 else:
                     link.last_year = d.get("last_year")
@@ -320,6 +331,14 @@ def main() -> None:
     parser.add_argument("--dry-run", action="store_true", help="반영하지 않고 개수만 출력")
     args = parser.parse_args()
     doc = json.loads(args.path.read_text(encoding="utf-8"))
+    # 형식 오류가 있으면 DB에 접속하지 않고 멈춘다 (scripts.mock_exam_validate와 같은 검사)
+    report = validate_catalog(doc, name=args.path.name)
+    for w in report.warnings:
+        print(f"[warning] {w}", file=sys.stderr)
+    if report.errors:
+        for e in report.errors:
+            print(f"[error] {e}", file=sys.stderr)
+        raise SystemExit(1)
     raise SystemExit(asyncio.run(_main(doc, args.dry_run)))
 
 
