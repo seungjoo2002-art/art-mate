@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react'
+import { useConfirm } from '../../../app/providers/ConfirmContext'
 import { useNavigate, useParams } from 'react-router-dom'
 import FullScreenStatus from '../../../components/layout/FullScreenStatus'
 import TopBar from '../../../components/layout/TopBar'
@@ -47,6 +48,7 @@ const sameStages = (a, b) =>
 const toNumber = (v) => (v === '' ? null : Number(v))
 
 function ArtworkEditForm({ artwork, stagePlan }) {
+  const confirm = useConfirm()
   const navigate = useNavigate()
   const options = useOptions()
   const [form, setForm] = useState({
@@ -87,9 +89,12 @@ function ArtworkEditForm({ artwork, stagePlan }) {
     const removed = initialStages.filter((s) => !stages.some((row) => row.id === s.id))
     if (
       removed.length &&
-      !window.confirm(
-        `${removed.map((s) => s.name).join(', ')} 단계를 뺄까요? 사진이나 피드백이 있는 단계는 지우지 않고 숨겨 두고, 나중에 다시 추가할 수 있어요.`,
-      )
+      !(await confirm({
+        title: `${removed.map((s) => s.name).join(', ')} 단계를 뺄까요?`,
+        message:
+          '사진이나 피드백이 있는 단계는 지우지 않고 숨겨 두고, 나중에 다시 추가할 수 있어요.',
+        confirmLabel: '빼기',
+      }))
     ) {
       return
     }

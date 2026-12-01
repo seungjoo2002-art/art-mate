@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useConfirm } from '../../../app/providers/ConfirmContext'
 import { createPortal } from 'react-dom'
-import { ChevronLeft, ChevronRight, Sparkles, Trash2, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Paintbrush, Trash2, X } from 'lucide-react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import FullScreenStatus from '../../../components/layout/FullScreenStatus'
 import TopBar from '../../../components/layout/TopBar'
@@ -43,6 +44,7 @@ const MODES = [
  * 조회·비교만 하므로 이미지 수정 AI를 다시 부르지 않는다. AI 수정본은 학생 작품 사진이 아니다.
  */
 export default function AiRevisionsPage() {
+  const confirm = useConfirm()
   const { artworkId, stageId } = useParams()
   const [params, setParams] = useSearchParams()
   const loadArtwork = useCallback(() => getArtwork(artworkId), [artworkId])
@@ -111,8 +113,13 @@ export default function AiRevisionsPage() {
   }
 
   async function remove(revision) {
-    if (!window.confirm(`v${revision.version} AI 수정본을 삭제할까요? 원본 사진은 그대로예요.`))
-      return
+    const ok = await confirm({
+      title: `v${revision.version} AI 수정본을 삭제할까요?`,
+      message: '원본 사진은 그대로예요.',
+      confirmLabel: '삭제하기',
+      danger: true,
+    })
+    if (!ok) return
     setBusyId(revision.id)
     try {
       await deleteRevision(revision.id)
@@ -163,7 +170,7 @@ export default function AiRevisionsPage() {
             onError={loadRevisions}
           />
           <span className={`${styles.badge} ${styles.badgeAi}`}>
-            <Sparkles size={12} aria-hidden /> AI 수정 예시
+            <Paintbrush size={12} aria-hidden /> AI 수정 예시
           </span>
         </span>
       )
@@ -290,7 +297,7 @@ export default function AiRevisionsPage() {
               <>
                 <p className={styles.meta}>
                   <span className={styles.aiTag}>
-                    <Sparkles size={12} aria-hidden /> AI 수정 예시 v{selected.version}
+                    <Paintbrush size={12} aria-hidden /> AI 수정 예시 v{selected.version}
                   </span>
                   <span>{formatUploadedAt(selected.finished_at ?? selected.created_at)} 생성</span>
                 </p>
@@ -454,7 +461,7 @@ function HistoryItem({ revision, previous, current, busy, onCompare, onSelect, o
         {image ? (
           <img src={revision.url} alt="" className={styles.thumbImage} />
         ) : (
-          <Sparkles size={18} aria-hidden />
+          <Paintbrush size={18} aria-hidden />
         )}
       </button>
       <div className={styles.historyBody}>

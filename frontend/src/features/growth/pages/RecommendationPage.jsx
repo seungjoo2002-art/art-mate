@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react'
+import { useConfirm } from '../../../app/providers/ConfirmContext'
 import { ChevronRight, ClipboardCheck, Clock } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import FullScreenStatus from '../../../components/layout/FullScreenStatus'
@@ -206,13 +207,19 @@ export default function RecommendationPage() {
 
 /** 수행 작품 목록 + 후속 분석 (완료 ≠ 향상) */
 function PracticeProgress({ rec, busy, onRun, onReload }) {
+  const confirm = useConfirm()
   const loadArtworks = useCallback(() => listLinkedArtworks(rec.id), [rec.id])
   const loadFollowUp = useCallback(() => getFollowUp(rec.id), [rec.id])
   const { data: artworks, reload: reloadArtworks } = useAsync(loadArtworks)
   const { data: followUp } = useAsync(loadFollowUp)
 
-  function handleUnlink(artworkId) {
-    if (!window.confirm('이 작품을 과제에서 뺄까요? 작품은 지워지지 않아요.')) return
+  async function handleUnlink(artworkId) {
+    const ok = await confirm({
+      title: '이 작품을 과제에서 뺄까요?',
+      message: '작품은 지워지지 않아요.',
+      confirmLabel: '빼기',
+    })
+    if (!ok) return
     onRun(async () => {
       await unlinkArtwork(rec.id, artworkId)
       reloadArtworks()

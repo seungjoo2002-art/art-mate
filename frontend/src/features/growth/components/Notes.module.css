@@ -1,6 +1,6 @@
 /* 안내: 한 줄 요약만 보이고, '자세히'를 누르면 원문 전체 */
 .notes {
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 1.6;
   color: var(--color-text-muted);
 }

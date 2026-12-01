@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Bot, LogOut, Mic, Sparkles, TrendingUp } from 'lucide-react'
+import { useConfirm } from '../../app/providers/ConfirmContext'
+import { Bot, LogOut, Mic, Paintbrush, TrendingUp } from 'lucide-react'
 import { useAuth } from '../../app/providers/AuthContext'
 import TopBar from '../../components/layout/TopBar'
 import DatasetConsentCard from '../../features/dataset/DatasetConsentCard'
@@ -24,7 +25,7 @@ export default function MySettingsPage() {
             title="피드백 녹음"
             load={getConsent}
             revoke={revokeConsent}
-            confirmMessage="녹음 동의를 철회할까요? 새로 녹음하거나 녹음 파일을 올릴 수 없고, 대기 중인 글자 변환은 취소돼요. 이미 저장한 녹음은 남아요."
+            confirmMessage="새로 녹음하거나 녹음 파일을 올릴 수 없고, 대기 중인 글자 변환은 취소돼요. 이미 저장한 녹음은 남아요."
           />
           <ConsentRow
             icon={Bot}
@@ -41,7 +42,7 @@ export default function MySettingsPage() {
             confirmMessage={AI_REVOKE_MESSAGE}
           />
           <ConsentRow
-            icon={Sparkles}
+            icon={Paintbrush}
             title="AI 수정본 (작품 이미지)"
             load={loadVisualConsent}
             revoke={revokeVisualConsent}
@@ -74,17 +75,23 @@ const loadGrowthConsent = () => getAiConsent('GROWTH_COACHING')
 const revokeGrowthConsent = () => revokeAiConsent('GROWTH_COACHING')
 const loadVisualConsent = () => getAiConsent('VISUAL_CRITIQUE')
 const revokeVisualConsent = () => revokeAiConsent('VISUAL_CRITIQUE')
-const AI_REVOKE_MESSAGE =
-  '동의를 철회할까요? 진행 중인 AI 작업은 취소되고, 이미 만든 결과는 남아요.'
+const AI_REVOKE_MESSAGE = '진행 중인 AI 작업은 취소되고, 이미 만든 결과는 남아요.'
 
 /** 동의 상태 + 철회 (각 동의서에 "마이페이지에서 언제든 철회 가능"으로 안내함) */
 function ConsentRow({ icon: Icon, title, load, revoke, confirmMessage }) {
+  const confirm = useConfirm()
   const { data: consent, reload } = useAsync(load)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
   async function handleRevoke() {
-    if (!window.confirm(`[${title}] ${confirmMessage}`)) return
+    const ok = await confirm({
+      title: `${title} 동의를 철회할까요?`,
+      message: confirmMessage,
+      confirmLabel: '철회하기',
+      danger: true,
+    })
+    if (!ok) return
     setBusy(true)
     setError('')
     try {
