@@ -197,6 +197,8 @@ class JobRunner:
         self.worker_id = worker_id or f"worker-{uuid.uuid4().hex[:12]}"
         # None = 모든 종류 (기존 동작). 지정하면 그 종류만 가져간다
         self.job_types = job_types
+        # v1.6.2 일괄 실행을 여러 줄로 돌릴 때도 음성 변환(CPU·메모리 큼)은 한 번에 하나
+        self._stt_lock = asyncio.Lock()
 
     def _session(self) -> AsyncSession:
         return self.database.session_factory()
@@ -290,7 +292,7 @@ class JobRunner:
         return True
 
     async def run_batch(
-        self, *, max_jobs: int, max_seconds: float, maintenance: bool = True
+        self, *, max_jobs: int, max_seconds: float, maintenance: bool = True, parallel: int = 1
     ) -> dict[str, int]:
         """일괄 실행: 큐가 비거나 max_jobs·max_seconds에 닿으면 끝난다 (새 작업을 더 잡지 않음).
 
@@ -304,10 +306,20 @@ class JobRunner:
                 stats.update(await self.maintenance())
             except Exception:  # 정기 작업 실패가 큐 처리를 막지 않게
                 logger.exception("maintenance error")
-        while stats["processed"] < max_jobs and time.monotonic() - started < max_seconds:
-            if not await self.run_once():
-                break
-            stats["processed"] += 1
+        claimed = 0
+
+        async def lane() -> None:
+            # 각 줄이 작업을 하나씩 잡아 처리한다 (큐 선점은 DB SKIP LOCKED라 중복 없음)
+            nonlocal claimed
+            while claimed < max_jobs and time.monotonic() - started < max_seconds:
+                claimed += 1
+                if not await self.run_once():
+                    claimed -= 1
+                    return
+                stats["processed"] += 1
+
+        # v1.6.2 AI 호출처럼 기다리는 시간이 대부분인 작업은 여러 줄로 동시에 (WORKER_PARALLEL_JOBS)
+        await asyncio.gather(*(lane() for _ in range(max(1, parallel))))
         logger.info(
             "batch done",
             extra={**stats, "elapsed_ms": int((time.monotonic() - started) * 1000)},
@@ -447,7 +459,25 @@ class JobRunner:
         )
 
     async def _locked_own_job(self, session: AsyncSession, job_id: uuid.UUID) -> AiProcessingJob:
-        """결과 저장 직전: 아직 내가 잡은 RUNNING 작업인지 확인 (취소·회수됐으면 JobCancelled)."""
+        """결과 저장 직전: 아직 내가 잡은 RUNNING 작업인지 확인 (취소·회수됐으면 JobCancelled).
+
+        v1.6.2 잠금 순서: 작품 행(FOR SHARE) → 작업 행. 작품 삭제 API도 작품 → 작업 순서로
+        잠그므로 서로 기다리다 교착(deadlock)되지 않는다 (예전에는 작업 → 결과 저장(외래키) →
+        작품 순서라 삭제와 겹치면 PostgreSQL이 한쪽을 중단 → 삭제 API 500).
+        삭제된 작품에는 결과를 저장하지 않는다."""
+        artwork_id = await session.scalar(
+            select(AiProcessingJob.artwork_id).where(AiProcessingJob.id == job_id)
+        )
+        if artwork_id is not None:
+            deleted = (
+                await session.execute(
+                    select(Artwork.deleted_at)
+                    .where(Artwork.id == artwork_id)
+                    .with_for_update(read=True)
+                )
+            ).first()
+            if deleted is None or deleted[0] is not None:
+                raise JobCancelled("ARTWORK_DELETED")
         job = (
             await session.execute(
                 select(AiProcessingJob).where(AiProcessingJob.id == job_id).with_for_update()
@@ -584,9 +614,10 @@ class JobRunner:
             job = await session.get(AiProcessingJob, job_id)
             if job is None:
                 return
+            report_id = uuid.uuid4()
             session.add(
                 AiSafetyReport(
-                    id=uuid.uuid4(),
+                    id=report_id,
                     user_id=job.owner_id,
                     source=AiSafetySource.AUTO,
                     target_type=target,
@@ -597,6 +628,11 @@ class JobRunner:
                     else AiSafetyReason.AUTO_FLAGGED,
                     categories=[c[:40] for c in cats if c][:10],
                 )
+            )
+            await session.flush()
+            # 운영자 알림 (v1.6.2) — 자해 위험은 [고위험]으로
+            await NotificationService(session).ai_safety_report(
+                report_id, high_risk=failure.code == AI_SELF_HARM_RISK
             )
             await session.commit()
         # 운영 모니터링: 로그 경고 (원문·개인정보 없음)
@@ -670,6 +706,10 @@ class JobRunner:
     # ------------------------------------------------------------------ TRANSCRIBE
 
     async def _transcribe(self, job_id: uuid.UUID) -> None:
+        async with self._stt_lock:
+            await self._transcribe_locked(job_id)
+
+    async def _transcribe_locked(self, job_id: uuid.UUID) -> None:
         settings = self.settings
         async with self._session() as session:
             job = await session.get(AiProcessingJob, job_id)
@@ -1478,7 +1518,18 @@ class JobRunner:
             photo_id = uuid.UUID(params["photo_id"])
             expected_sha = params.get("photo_sha256")
             source_url = job.source_url
+            job_created = job.created_at
+        fetch_started = time.monotonic()
         image = await self._fetch_image(source_url, what="photo")
+        logger.info(
+            "mock exam job timings",
+            extra={
+                "job_id": str(job_id),
+                # 큐 대기: 요청 → Worker가 작업을 잡은 시각 (Worker 기동 시간 포함)
+                "queue_wait_ms": int((clock.utc_now() - job_created).total_seconds() * 1000),
+                "fetch_ms": int((time.monotonic() - fetch_started) * 1000),
+            },
+        )
         if expected_sha and hashlib.sha256(image).hexdigest() != expected_sha:
             raise JobFailure("SOURCE_CHANGED", "The final photo changed", retryable=False)
         try:

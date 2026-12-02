@@ -135,7 +135,7 @@ def evaluate(
         and not settings.mock_exam_gemini_minors_allowed
     ):
         return ConsentState(False, PROVIDER_AGE_RESTRICTED)
-    if band == AiAgeBand.TEEN and not settings.ai_teens_enabled:
+    if band == AiAgeBand.TEEN and not settings.teen_ai_allowed:
         return ConsentState(False, TEEN_NOT_ENABLED)
     if band == AiAgeBand.UNDER_14 and not (
         settings.ai_under14_enabled and settings.ai_zdr_approved

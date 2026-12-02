@@ -10,7 +10,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, true
 
 from app.api.deps import DbSession, require_user_types
 from app.api.responses import AUTH_ERRORS, error_responses
@@ -27,6 +27,7 @@ from app.models.enums import (
 from app.models.profile import Profile
 from app.schemas.common import Page, PaginationQuery
 from app.schemas.fields import InputModel
+from app.services.notifications import NotificationService
 
 router = APIRouter(tags=["ai-safety"])
 
@@ -74,6 +75,13 @@ class AiSafetyResolve(InputModel):
     resolution_note: str | None = Field(default=None, max_length=500)
 
 
+class AiSafetyStatusUpdate(InputModel):
+    status: AiSafetyStatus = Field(
+        description="OPEN(접수) / IN_REVIEW(검토 중) / RESOLVED(처리 완료)"
+    )
+    resolution_note: str | None = Field(default=None, max_length=500)
+
+
 @router.post(
     "/ai-safety-reports",
     summary="AI 결과 신고 (학생)",
@@ -109,6 +117,10 @@ async def report_ai_result(
         status=AiSafetyStatus.OPEN,
     )
     session.add(report)
+    await session.flush()
+    await NotificationService(session).ai_safety_report(
+        report.id, high_risk=data.reason == AiSafetyReason.HARMFUL
+    )
     await session.commit()
     await session.refresh(report)
     return AiSafetyReportRead.model_validate(report)
@@ -123,9 +135,11 @@ async def list_ai_safety_reports(
     _: SystemAdmin,
     session: DbSession,
     pagination: PaginationQuery,
-    report_status: Annotated[AiSafetyStatus, Query(alias="status")] = AiSafetyStatus.OPEN,
+    report_status: Annotated[
+        AiSafetyStatus | None, Query(alias="status", description="비우면 전체")
+    ] = None,
 ) -> Page[AiSafetyReportAdminRead]:
-    where = AiSafetyReport.status == report_status
+    where = AiSafetyReport.status == report_status if report_status else true()
     total = await session.scalar(select(func.count()).select_from(AiSafetyReport).where(where))
     rows = (
         await session.execute(
@@ -142,6 +156,40 @@ async def list_ai_safety_reports(
         limit=pagination.limit,
         offset=pagination.offset,
     )
+
+
+@router.get(
+    "/admin/ai-safety-reports/{report_id}",
+    summary="AI 안전 신고 상세 (ADMIN)",
+    responses=AUTH_ERRORS | error_responses(404),
+)
+async def get_ai_safety_report(
+    report_id: uuid.UUID, _: SystemAdmin, session: DbSession
+) -> AiSafetyReportAdminRead:
+    report = await session.get(AiSafetyReport, report_id)
+    if report is None:
+        raise NotFoundError("Report not found")
+    return AiSafetyReportAdminRead.model_validate(report)
+
+
+@router.patch(
+    "/admin/ai-safety-reports/{report_id}",
+    summary="AI 안전 신고 상태 변경 (ADMIN): 접수 → 검토 중 → 처리 완료",
+    responses=AUTH_ERRORS | error_responses(404),
+)
+async def update_ai_safety_report(
+    report_id: uuid.UUID, data: AiSafetyStatusUpdate, _: SystemAdmin, session: DbSession
+) -> AiSafetyReportAdminRead:
+    report = await session.get(AiSafetyReport, report_id, with_for_update=True)
+    if report is None:
+        raise NotFoundError("Report not found")
+    report.status = data.status
+    if data.resolution_note is not None:
+        report.resolution_note = data.resolution_note.strip() or None
+    report.resolved_at = clock.utc_now() if data.status == AiSafetyStatus.RESOLVED else None
+    await session.commit()
+    await session.refresh(report)
+    return AiSafetyReportAdminRead.model_validate(report)
 
 
 @router.post(

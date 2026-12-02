@@ -394,10 +394,18 @@ class AiFeedbackService:
         return self._guardian_view(await self._consent_by_guardian_token(token))
 
     async def guardian_confirm(
-        self, token: str, data: GuardianConsentConfirm
+        self, token: str, data: GuardianConsentConfirm, actor_id: uuid.UUID | None = None
     ) -> GuardianConsentView:
-        """보호자 확인 (로그인 불필요, 링크 토큰). 확인하면 링크는 더 쓸 수 없다."""
+        """보호자 확인 (로그인 불필요, 링크 토큰). 확인하면 링크는 더 쓸 수 없다.
+
+        v1.6.2: 학생 본인 계정으로 로그인한 채 확인하면 거절한다 (최소 방어 — 본인 확인은 아님)."""
         consent = await self._consent_by_guardian_token(token, for_update=True)
+        if actor_id is not None and actor_id == consent.user_id:
+            await self.session.rollback()
+            raise ForbiddenError(
+                "The student cannot confirm their own guardian consent",
+                code=ErrorCode.GUARDIAN_SELF_CONFIRM,
+            )
         consent.guardian_name = data.guardian_name
         consent.guardian_relationship = data.relationship
         consent.guardian_confirmed_at = clock.utc_now()

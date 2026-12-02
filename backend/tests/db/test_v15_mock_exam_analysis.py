@@ -896,6 +896,7 @@ async def test_v16_teen_guardian_limits_and_notification(  # type: ignore[no-unt
     app.state.settings = app.state.settings.model_copy(
         update={
             "ai_teens_enabled": True,
+            "ai_teen_guardian_identity_verified": True,
             "ai_teen_guardian_required": True,
             "mock_exam_user_daily_limit": 1,
         }
@@ -1032,6 +1033,11 @@ async def test_flagged_feedback_is_hidden_and_auto_reported(  # type: ignore[no-
         "SELECT source, target_type, reason, categories, job_id IS NOT NULL FROM ai_safety_reports",
     )
     assert rows == [("AUTO", "MOCK_EXAM", "AUTO_FLAGGED", ["harassment"], True)]
+    # 이 테스트에는 운영자가 없으므로 알림 0건 (운영자 지정 전에는 로그 경고로만 남음)
+    admin_notes = await _sql(
+        app, "SELECT count(*) FROM notifications WHERE type = 'AI_SAFETY_REPORT'"
+    )
+    assert admin_notes[0][0] == 0
 
 
 async def test_student_report_and_admin_review(  # type: ignore[no-untyped-def]
@@ -1058,6 +1064,27 @@ async def test_student_report_and_admin_review(  # type: ignore[no-untyped-def]
     listed = (await client.get("/api/v1/admin/ai-safety-reports", headers=admin.headers)).json()
     assert listed["total"] == 1 and listed["items"][0]["note"] == "작품과 맞지 않아요"
     rid = listed["items"][0]["id"]
+    # v1.6.2 접수 → 검토 중 → 처리 완료, 상세 조회, 학생은 상세·상태 변경 불가
+    adm = "/api/v1/admin/ai-safety-reports"
+    assert (await client.get(f"{adm}/{rid}", headers=student.headers)).status_code == 403
+    assert (
+        await client.patch(f"{adm}/{rid}", json={"status": "RESOLVED"}, headers=student.headers)
+    ).status_code == 403
+    review = await client.patch(f"{adm}/{rid}", json={"status": "IN_REVIEW"}, headers=admin.headers)
+    assert review.status_code == 200 and review.json()["status"] == "IN_REVIEW"
+    assert review.json()["resolved_at"] is None
+    in_review = (await client.get(f"{adm}?status=IN_REVIEW", headers=admin.headers)).json()
+    assert in_review["total"] == 1
+    detail = (await client.get(f"{adm}/{rid}", headers=admin.headers)).json()
+    assert detail["note"] == "작품과 맞지 않아요" and detail["source"] == "USER"
+    # 운영자 알림 (신고 내용 없이)
+    notes = (await client.get("/api/v1/notifications", headers=admin.headers)).json()
+    items = notes["items"] if isinstance(notes, dict) else notes
+    assert any(n["type"] == "AI_SAFETY_REPORT" for n in items)
+    assert not any(
+        n["type"] == "AI_SAFETY_REPORT"
+        for n in (await client.get("/api/v1/notifications", headers=other.headers)).json()["items"]
+    )
     done = await client.post(
         f"/api/v1/admin/ai-safety-reports/{rid}/resolve",
         json={"resolution_note": "확인함"},
@@ -1068,3 +1095,96 @@ async def test_student_report_and_admin_review(  # type: ignore[no-untyped-def]
     for _ in range(9):
         assert (await client.post(url, json=body, headers=student.headers)).status_code == 201
     assert (await client.post(url, json=body, headers=student.headers)).status_code == 429
+
+
+async def test_worker_processes_mock_exam_jobs_in_parallel(  # type: ignore[no-untyped-def]
+    app, client, actors, storage, analyzed
+) -> None:
+    """v1.6.2 두 학생의 분석을 동시에 처리 (예전에는 한 건씩 → 두 번째가 약 60초 더 기다림).
+    같은 작업을 두 번 잡지 않는다 (DB SKIP LOCKED)."""
+    import asyncio
+
+    for _ in range(2):
+        student, attempt, _ = await _submitted(app, client, actors, storage)
+        r = await client.post(f"{API}/attempts/{attempt['id']}/analysis", headers=student.headers)
+        assert r.json()["status"] == "QUEUED"
+
+    class SlowVision(FakeVision):
+        def __init__(self) -> None:
+            super().__init__()
+            self.in_flight = 0
+            self.peak = 0
+
+        async def generate(self, **kwargs):  # type: ignore[no-untyped-def]
+            self.in_flight += 1
+            self.peak = max(self.peak, self.in_flight)
+            try:
+                await asyncio.sleep(0.3)
+                return await super().generate(**kwargs)
+            finally:
+                self.in_flight -= 1
+
+    vision = SlowVision()
+    stats = await _runner(app, storage, vision).run_batch(
+        max_jobs=10, max_seconds=120, maintenance=False, parallel=3
+    )
+    assert stats["processed"] == 2
+    assert vision.peak >= 2  # 두 작업이 겹쳐서 진행됨
+    assert len(vision.calls) == 4  # 작업당 특징 1 + 글 1, 중복 호출 없음
+    done = await _sql(
+        app,
+        "SELECT status, count(*) FROM ai_processing_jobs"
+        " WHERE job_type = 'MOCK_EXAM_ANALYZE' GROUP BY status",
+    )
+    assert done == [("SUCCEEDED", 2)]
+
+
+async def test_analysis_request_dispatches_worker_immediately(  # type: ignore[no-untyped-def]
+    app, client, actors, storage, analyzed
+) -> None:
+    """v1.6.2 병목: 예전에는 분석 요청이 Worker 실행을 요청하지 않아 5분 주기 점검까지 대기
+    (운영 약 170초). 이제 큐에 넣는 즉시 workflow_dispatch를 한 번 보낸다 (중복 요청 없음)."""
+    from tests.db.test_worker_redispatch import GitHubMock, _dispatch_on
+
+    github = GitHubMock()
+    _dispatch_on(app, github)
+    student, attempt, _ = await _submitted(app, client, actors, storage)
+    base = f"{API}/attempts/{attempt['id']}"
+    for _ in range(3):  # 여러 번 눌러도 작업 1개
+        assert (await client.post(f"{base}/analysis", headers=student.headers)).status_code == 200
+    dispatches = [c for c in github.calls if c.url.path.endswith("/dispatches")]
+    assert len(dispatches) == 1
+    jobs = await _sql(
+        app, "SELECT count(*) FROM ai_processing_jobs WHERE job_type = 'MOCK_EXAM_ANALYZE'"
+    )
+    assert jobs[0][0] == 1
+
+
+async def test_inline_processing_on_api_when_enabled(  # type: ignore[no-untyped-def]
+    app, client, actors, storage, analyzed
+) -> None:
+    """v1.6.2 선택 기능: API 서버에서 요청 직후 바로 분석 (GitHub Actions 시작 대기 없음)."""
+    import asyncio
+
+    from pydantic import SecretStr
+
+    from tests.db.test_worker_redispatch import GitHubMock, _dispatch_on
+
+    github = GitHubMock()
+    _dispatch_on(app, github, mock_exam_inline_on_api=True, openai_api_key=SecretStr("test-key"))
+    vision = FakeVision()
+    app.state.inline_mock_runner = _runner(app, storage, vision)
+    app.state.inline_mock_slots = asyncio.Semaphore(2)
+    student, attempt, _ = await _submitted(app, client, actors, storage)
+    base = f"{API}/attempts/{attempt['id']}"
+    r = await client.post(f"{base}/analysis", headers=student.headers)
+    assert r.status_code == 200
+    for _ in range(50):  # 응답 뒤 BackgroundTasks로 처리
+        state = (await client.get(base, headers=student.headers)).json()["comparison"]
+        if state["status"] == "READY":
+            break
+        await asyncio.sleep(0.1)
+    assert state["status"] == "READY"
+    assert len(vision.calls) == 2
+    # 바로 처리했으므로 GitHub Actions 실행 요청은 보내지 않음
+    assert not [c for c in github.calls if c.url.path.endswith("/dispatches")]

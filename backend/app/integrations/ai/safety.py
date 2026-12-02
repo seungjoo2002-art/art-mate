@@ -148,15 +148,23 @@ class ModeratedVision:
         self.inner = inner
         self.moderator = moderator
         self.provider = getattr(inner, "provider", None)
+        # 같은 이미지(특징→글 두 번 보냄)는 한 번만 검사 (통과한 이미지 해시, 프로세스 메모리)
+        self._passed: set[str] = set()
 
     async def generate(self, **kwargs: Any) -> Any:
+        import hashlib
+
         images = kwargs.get("images") or []
-        if images:
+        digest = hashlib.sha256(b"".join(images)).hexdigest() if images else ""
+        if images and digest not in self._passed:
             before = await self.moderator.check(images=images)
             hit = tuple(c for c in before.categories if c in IMAGE_BLOCK)
             if hit:
                 code = AI_SELF_HARM_RISK if any(c in SELF_HARM for c in hit) else AI_CONTENT_FLAGGED
                 raise _blocked(code, hit)
+            if len(self._passed) > 1000:
+                self._passed.clear()
+            self._passed.add(digest)
         response = await self.inner.generate(**kwargs)
         after = await self.moderator.check(texts=[json.dumps(response.data, ensure_ascii=False)])
         if after.flagged:
@@ -167,3 +175,57 @@ class ModeratedVision:
             )
             raise _blocked(code, after.categories, response.input_tokens, response.output_tokens)
         return response
+
+
+class ModeratedImageEditor:
+    """v1.6.2 AI 수정본 이미지 래퍼: 생성 전(입력 사진·지시문)과 생성 후(결과 이미지) 모두 검사.
+
+    입력: 성적·자해 분류 이미지 또는 자해 위험 지시문 → 보내지 않음(called=False, 비용 없음).
+    출력: 성적·자해 분류 → 결과를 저장·표시하지 않음. 폭력 묘사는 미술 주제일 수 있어 통과."""
+
+    def __init__(self, inner: Any, moderator: Moderator) -> None:
+        self.inner = inner
+        self.moderator = moderator
+        self.model_name = inner.model_name
+
+    @staticmethod
+    def _error(code: str, cats: tuple[str, ...], *, called: bool) -> Exception:
+        from app.integrations.ai.openai_image import ImageEditError
+
+        logger.warning("ai image blocked", extra={"code": code, "categories": list(cats)})
+        return ImageEditError(code, "categories=" + ",".join(cats), retryable=False, called=called)
+
+    async def _check_images(self, images: list[bytes]) -> tuple[str | None, tuple[str, ...]]:
+        try:
+            result = await self.moderator.check(images=images)
+        except LlmError:
+            from app.integrations.ai.openai_image import ImageEditError
+
+            raise ImageEditError(
+                "MODERATION_UNAVAILABLE", "Moderation request failed", retryable=True, called=False
+            ) from None
+        hit = tuple(c for c in result.categories if c in IMAGE_BLOCK)
+        if not hit:
+            return None, ()
+        return (AI_SELF_HARM_RISK if any(c in SELF_HARM for c in hit) else AI_CONTENT_FLAGGED), hit
+
+    async def edit(self, *, images: list[Any], prompt: str, size: str, user_key: str) -> Any:
+        code, hit = await self._check_images([i.data for i in images])
+        if code:
+            raise self._error(code, hit, called=False)
+        try:
+            text = await self.moderator.check(texts=[prompt])
+        except LlmError:
+            from app.integrations.ai.openai_image import ImageEditError
+
+            raise ImageEditError(
+                "MODERATION_UNAVAILABLE", "Moderation request failed", retryable=True, called=False
+            ) from None
+        risk = tuple(c for c in text.categories if c in SELF_HARM)
+        if risk:
+            raise self._error(AI_SELF_HARM_RISK, risk, called=False)
+        result = await self.inner.edit(images=images, prompt=prompt, size=size, user_key=user_key)
+        code, hit = await self._check_images([result.image])
+        if code:
+            raise self._error(code, hit, called=True)
+        return result

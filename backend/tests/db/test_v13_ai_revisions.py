@@ -933,7 +933,11 @@ async def test_teen_visual_consent_requires_guardian(  # type: ignore[no-untyped
 ) -> None:
     """만 14~17세 작품 이미지 동의는 보호자 확인 전까지 무효 (OpenAI 약관 §3.3(c))."""
     app.state.settings = app.state.settings.model_copy(
-        update={"ai_teens_enabled": True, "ai_teen_guardian_required": False}
+        update={
+            "ai_teens_enabled": True,
+            "ai_teen_guardian_identity_verified": True,
+            "ai_teen_guardian_required": False,
+        }
     )
     teen = await actors.signup("STUDENT")
     year = __import__("datetime").date.today().year - 16

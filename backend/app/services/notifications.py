@@ -171,6 +171,31 @@ class NotificationService:
             ai_revision_id=revision_id,
         )
 
+    async def ai_safety_report(self, report_id: uuid.UUID, *, high_risk: bool) -> int:
+        """v1.6.2 AI 안전 신고 → 모든 운영자(ADMIN)에게 앱 알림 (내용 원문 없이). 보낸 수."""
+        from app.models.enums import UserType
+        from app.models.profile import Profile
+
+        admins = (
+            await self.session.execute(
+                select(Profile.id).where(Profile.user_type == UserType.ADMIN)
+            )
+        ).scalars()
+        sent = 0
+        for admin_id in admins:
+            sent += await self.notify(
+                admin_id,
+                NotificationType.AI_SAFETY_REPORT,
+                title="[고위험] AI 안전 신고 — 바로 확인해 주세요"
+                if high_risk
+                else "AI 결과 신고가 접수됐어요",
+                body="자해 위험 신호가 감지됐어요. 운영 절차에 따라 확인해 주세요."
+                if high_risk
+                else "관리자 화면의 AI 안전 신고 목록에서 확인해 주세요.",
+                dedupe_key=f"ai-safety:{report_id}",
+            )
+        return sent
+
     async def mock_exam_analysis_ready(self, user_id: uuid.UUID, attempt_id: uuid.UUID) -> None:
         await self.notify(
             user_id,

@@ -820,6 +820,7 @@ class NotificationType(StrEnum):
     GOAL_CHECK = "GOAL_CHECK"  # 학습 목표 확인 안내
     AI_REVISION_READY = "AI_REVISION_READY"  # v1.3 AI 수정본 생성 완료
     MOCK_EXAM_READY = "MOCK_EXAM_READY"  # v1.6 합격작 비교 분석 완료
+    AI_SAFETY_REPORT = "AI_SAFETY_REPORT"  # v1.6.2 운영자(ADMIN)에게: AI 안전 신고 접수
 
 
 class AiRevisionStatus(StrEnum):
@@ -1131,5 +1132,6 @@ class AiSafetyReason(StrEnum):
 
 
 class AiSafetyStatus(StrEnum):
-    OPEN = "OPEN"
-    RESOLVED = "RESOLVED"
+    OPEN = "OPEN"  # 접수
+    IN_REVIEW = "IN_REVIEW"  # 검토 중 (v1.6.2)
+    RESOLVED = "RESOLVED"  # 처리 완료

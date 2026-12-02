@@ -81,9 +81,16 @@ def test_common_rules() -> None:
 def test_teen_self_consent_only_after_operator_enables() -> None:
     teen = _consent(age_band=AiAgeBand.TEEN)
     assert _state(teen) == (False, "TEEN_NOT_ENABLED")  # 배포 기본값: 차단
-    assert _state(teen, ai_teens_enabled=True) == (True, None)  # 국내법: 본인 동의
+    assert _state(teen, ai_teens_enabled=True, ai_teen_guardian_identity_verified=True) == (
+        True,
+        None,
+    )  # 국내법: 본인 동의
     # 보호자 허락이 필요하다고 판단되면 운영자가 켬
-    required = {"ai_teens_enabled": True, "ai_teen_guardian_required": True}
+    required = {
+        "ai_teens_enabled": True,
+        "ai_teen_guardian_identity_verified": True,
+        "ai_teen_guardian_required": True,
+    }
     assert _state(teen, **required) == (False, "GUARDIAN_PENDING")
     assert _state(_consent(age_band=AiAgeBand.TEEN, guardian_confirmed_at=NOW), **required) == (
         True,
@@ -101,7 +108,11 @@ def test_under_14_needs_operator_zdr_and_guardian() -> None:
         {},
         {"ai_under14_enabled": True},  # ZDR 없음
         {"ai_zdr_approved": True},  # 운영자 허용 없음
-        {"ai_teens_enabled": True, "ai_zdr_approved": True},  # 청소년 허용은 무관
+        {
+            "ai_teens_enabled": True,
+            "ai_teen_guardian_identity_verified": True,
+            "ai_zdr_approved": True,
+        },  # 청소년 허용은 무관
     ):
         assert _state(confirmed, **settings) == (False, "UNDER_14_BLOCKED")
     both = {"ai_under14_enabled": True, "ai_zdr_approved": True}
@@ -140,15 +151,27 @@ def test_mock_exam_defaults_to_openai_and_teen_needs_guardian() -> None:
     assert policy.provider_for(make_settings(), MOCK) == AiProvider.OPENAI
     teen = _consent(age_band=AiAgeBand.TEEN)
     assert _mock_state(teen, ai_teens_enabled=False) == (False, "TEEN_NOT_ENABLED")
-    assert _mock_state(teen, ai_teens_enabled=True, ai_teen_guardian_required=False) == (
+    assert _mock_state(
+        teen,
+        ai_teens_enabled=True,
+        ai_teen_guardian_identity_verified=True,
+        ai_teen_guardian_required=False,
+    ) == (
         False,
         "GUARDIAN_PENDING",
     )
     confirmed = _consent(age_band=AiAgeBand.TEEN, guardian_confirmed_at=NOW)
-    assert _mock_state(confirmed, ai_teens_enabled=True) == (True, None)
+    assert _mock_state(
+        confirmed, ai_teens_enabled=True, ai_teen_guardian_identity_verified=True
+    ) == (True, None)
     # 만 14세 미만은 보호자 확인이 있어도 ZDR 승인 전까지 차단
     child = _consent(age_band=AiAgeBand.UNDER_14, guardian_confirmed_at=NOW)
-    assert _mock_state(child, ai_teens_enabled=True, ai_under14_enabled=True) == (
+    assert _mock_state(
+        child,
+        ai_teens_enabled=True,
+        ai_teen_guardian_identity_verified=True,
+        ai_under14_enabled=True,
+    ) == (
         False,
         "UNDER_14_BLOCKED",
     )
@@ -156,7 +179,11 @@ def test_mock_exam_defaults_to_openai_and_teen_needs_guardian() -> None:
 
 def test_mock_exam_gemini_blocks_all_minors_even_with_guardian() -> None:
     """Gemini API·Vertex AI 약관: 18세 미만 이용 서비스 금지 → 보호자 동의로 우회하지 않는다."""
-    s = {"mock_exam_provider": "gemini", "ai_teens_enabled": True}
+    s = {
+        "mock_exam_provider": "gemini",
+        "ai_teens_enabled": True,
+        "ai_teen_guardian_identity_verified": True,
+    }
     assert policy.provider_for(make_settings(**s), MOCK) == AiProvider.GOOGLE_GEMINI
     teen = _consent(
         age_band=AiAgeBand.TEEN, provider=AiProvider.GOOGLE_GEMINI, guardian_confirmed_at=NOW
@@ -201,3 +228,20 @@ def test_summary_and_growth_never_use_gemini_when_deployed() -> None:
     # 개발 환경에서는 Gemini 비교 실험 가능 (성인 개발 데이터만)
     dev = make_settings(ai_provider="gemini", **base)
     assert dev.ai_summary_active is True
+
+
+def test_teen_ai_needs_verified_guardian_identity_method() -> None:
+    """v1.6.2: AI_TEENS_ENABLED만으로는 열리지 않는다. 보호자 본인 확인 방식이 확인돼야 한다.
+    보호자 링크 확인(본인인증 아님)이 끝난 동의도 막힌다. 만 14세 미만·성인 판정은 그대로."""
+    confirmed = _consent(age_band=AiAgeBand.TEEN, guardian_confirmed_at=NOW)
+    on = {"ai_teens_enabled": True, "ai_teen_guardian_required": True}
+    assert _state(confirmed, **on) == (False, "TEEN_NOT_ENABLED")
+    fresh = _consent(age_band=AiAgeBand.TEEN, guardian_confirmed_at=NOW)
+    assert _mock_state(fresh, **on) == (False, "TEEN_NOT_ENABLED")
+    confirmed = _consent(age_band=AiAgeBand.TEEN, guardian_confirmed_at=NOW)
+    assert _state(confirmed, **on, ai_teen_guardian_identity_verified=True) == (True, None)
+    assert make_settings(**on).teen_ai_allowed is False
+    adult = _consent(age_band=AiAgeBand.ADULT)
+    assert _state(adult, **on) == (True, None)
+    child = _consent(age_band=AiAgeBand.UNDER_14, guardian_confirmed_at=NOW)
+    assert _state(child, **on, ai_teen_guardian_identity_verified=True)[1] == "UNDER_14_BLOCKED"

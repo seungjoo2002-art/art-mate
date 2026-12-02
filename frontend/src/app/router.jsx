@@ -53,6 +53,8 @@ import MySettingsPage from '../pages/student/MySettingsPage'
 import PracticePage from '../pages/student/PracticePage'
 import ProtectedRoute from './ProtectedRoute'
 import PublicOnlyRoute from './PublicOnlyRoute'
+import AdminRoute from '../features/admin/AdminRoute'
+import SafetyReportsPage from '../features/admin/SafetyReportsPage'
 
 // v1.3 AI 수정본: 단계 '피드백 보기' 아래 버튼, 사진 피드백 아래 '피드백 반영 수정하기'
 const renderStageRevisions = ({ artworkId, stageId, title, photoId }) => (
@@ -82,6 +84,11 @@ export const router = createBrowserRouter([
   { path: '/guardian-consent', element: <GuardianConsentPage /> },
   // v1.6 개인정보 처리방침·AI 처리 안내 (로그인 없이)
   { path: '/policy', element: <PolicyPage /> },
+  // v1.6.2 운영자(ADMIN) 전용: AI 안전 신고 검토 (학생 화면과 분리)
+  {
+    element: <AdminRoute />,
+    children: [{ path: '/admin/ai-safety', element: <SafetyReportsPage /> }],
+  },
   // 기기 음성 인식 성능 측정 (로그인 불필요, 서버로 아무것도 보내지 않음)
   { path: '/tools/stt-bench', element: <SttBenchPage /> },
   { path: '/onboarding', element: <OnboardingPage /> },

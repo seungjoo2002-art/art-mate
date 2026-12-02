@@ -255,9 +255,22 @@ async def guardian_consent_view(
     responses=error_responses(404, 422, 429),
 )
 async def guardian_confirm(
-    data: GuardianConsentConfirm, _: GuardianGuard, session: DbSession, settings: AppSettings
+    data: GuardianConsentConfirm,
+    _: GuardianGuard,
+    session: DbSession,
+    settings: AppSettings,
+    request: Request,
 ) -> GuardianConsentView:
-    return await _svc(session, settings).guardian_confirm(data.token, data)
+    # v1.6.2 학생 본인이 로그인한 브라우저로 확인하는 것을 막는다 (토큰이 있으면 확인만, 없어도 됨)
+    actor_id = None
+    auth = request.headers.get("authorization", "")
+    verifier = getattr(request.app.state, "token_verifier", None)
+    if auth.lower().startswith("bearer ") and verifier is not None:
+        try:
+            actor_id = (await verifier.verify(auth[7:])).user_id
+        except Exception:  # 잘못된 토큰은 무시 (보호자 화면은 로그인 불필요)
+            actor_id = None
+    return await _svc(session, settings).guardian_confirm(data.token, data, actor_id)
 
 
 @consents.delete(

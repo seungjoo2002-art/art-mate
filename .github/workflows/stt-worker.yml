@@ -87,6 +87,8 @@ jobs:
       MOCK_EXAM_BUDGET_USD: ${{ vars.MOCK_EXAM_BUDGET_USD || '3' }}
       MOCK_EXAM_USER_DAILY_LIMIT: ${{ vars.MOCK_EXAM_USER_DAILY_LIMIT || '3' }}
       MOCK_EXAM_USER_MONTHLY_LIMIT: ${{ vars.MOCK_EXAM_USER_MONTHLY_LIMIT || '30' }}
+      # v1.6.2 AI 작업 동시 처리 수 (음성 변환은 항상 하나씩). 분석 요청이 겹쳐도 앞 작업을 기다리지 않음
+      WORKER_PARALLEL_JOBS: ${{ vars.WORKER_PARALLEL_JOBS || '3' }}
       STT_MODEL: small
       STT_DEVICE: cpu
       STT_COMPUTE_TYPE: int8

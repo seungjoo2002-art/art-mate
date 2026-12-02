@@ -134,7 +134,7 @@ const REASON_TEXT = {
   NOT_CONSENTED: '합격작 비교 분석을 받으려면 외부 AI(OpenAI) 이미지 전송 동의가 필요해요.',
   PROVIDER_AGE_RESTRICTED:
     'AI 서비스 이용 조건에 따라 만 18세 미만은 지금은 합격작 비교 분석을 이용할 수 없어요.',
-  TEEN_NOT_ENABLED: '만 14~17세 학생의 AI 이용은 아직 열리지 않았어요.',
+  TEEN_NOT_ENABLED: '만 14~17세 학생의 외부 AI 기능은 보호자 본인 확인 절차를 준비 중이라 잠시 쉬고 있어요. 응시·제출·아카이브는 그대로 쓸 수 있어요.',
   UNDER_14_BLOCKED: '만 14세 미만은 지금은 이용할 수 없어요.',
   GUARDIAN_PENDING: '보호자 확인을 기다리고 있어요.',
   FINAL_PHOTO_CHANGED: '제출한 완성작 사진이 바뀌어 이전 분석 결과를 보여 주지 않아요.',
@@ -184,10 +184,19 @@ export function analysisView(comparison) {
         polling: false,
       }
     case 'QUEUED':
+      // v1.6.2 단계 표시: 대기(분석 서버 준비) → 분석 중. 화면을 나가도 서버에서 계속되고 끝나면 알림
+      return {
+        tone: 'progress',
+        step: 1,
+        text: '합격작과 비교하고 있어요 · 1/2 분석 준비 중. 보통 1분 안팎 걸려요. 이 화면을 나가도 분석은 계속되고, 끝나면 알림으로 알려 드려요.',
+        action: null,
+        polling: true,
+      }
     case 'RUNNING':
       return {
         tone: 'progress',
-        text: '합격작과 비교하고 있어요. 1~2분 정도 걸려요. 이 화면을 나가도 분석은 계속돼요.',
+        step: 2,
+        text: '합격작과 비교하고 있어요 · 2/2 작품을 살펴보는 중. 이 화면을 나가도 분석은 계속되고, 끝나면 알림으로 알려 드려요.',
         action: null,
         polling: true,
       }

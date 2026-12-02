@@ -86,7 +86,7 @@ async def test_teen_self_consent_when_operator_enables(  # type: ignore[no-untyp
     assert (await client.post(f"{base}/summary", headers=student.headers)).status_code == 409
 
     # 운영자가 연령대를 열면 같은 동의로 바로 유효 (국내법상 만 14세 이상 본인 동의)
-    _settings(app, ai_teens_enabled=True)
+    _settings(app, ai_teens_enabled=True, ai_teen_guardian_identity_verified=True)
     me = (await client.get(f"{CONSENTS}/me", headers=student.headers)).json()
     assert (me["is_valid"], me["reason"]) == (True, None)
     assert (await client.post(f"{base}/summary", headers=student.headers)).status_code == 202
@@ -100,7 +100,12 @@ async def test_teen_guardian_flow_when_required(  # type: ignore[no-untyped-def]
     client: httpx.AsyncClient, actors, app
 ) -> None:
     endpoints._guardian_hits.clear()
-    _settings(app, ai_teens_enabled=True, ai_teen_guardian_required=True)
+    _settings(
+        app,
+        ai_teens_enabled=True,
+        ai_teen_guardian_identity_verified=True,
+        ai_teen_guardian_required=True,
+    )
     student = await actors.signup("STUDENT")
     base = await _transcribed(client, app.state.audio_storage, student)
     status = (await client.post(CONSENTS, json=_grant(TEEN), headers=student.headers)).json()
@@ -120,6 +125,13 @@ async def test_teen_guardian_flow_when_required(  # type: ignore[no-untyped-def]
     confirm = {"token": token, "guardian_name": "김보호", "relationship": "PARENT"}
     bad = await client.post(f"{GUARDIAN}/confirm", json=confirm | {"agreed": False})
     assert bad.status_code == 422
+    # v1.6.2 학생 본인 계정으로 로그인한 채 확인하면 거절 (링크는 그대로 남음)
+    self_confirm = await client.post(
+        f"{GUARDIAN}/confirm", json=confirm | {"agreed": True}, headers=student.headers
+    )
+    assert self_confirm.status_code == 403
+    assert self_confirm.json()["error"]["code"] == "GUARDIAN_SELF_CONFIRM"
+    assert (await client.post(f"{GUARDIAN}/view", json={"token": token})).status_code == 200
     ok = await client.post(f"{GUARDIAN}/confirm", json=confirm | {"agreed": True})
     assert ok.status_code == 200 and ok.json()["status"] == "CONFIRMED"
     assert (await client.post(f"{GUARDIAN}/view", json={"token": token})).status_code == 404
@@ -133,7 +145,9 @@ async def test_under_14_blocked_until_operator_zdr_then_guardian(  # type: ignor
     client: httpx.AsyncClient, actors, app
 ) -> None:
     endpoints._guardian_hits.clear()
-    _settings(app, ai_teens_enabled=True)  # 청소년 허용은 만 14세 미만과 무관
+    _settings(
+        app, ai_teens_enabled=True, ai_teen_guardian_identity_verified=True
+    )  # 청소년 허용은 만 14세 미만과 무관
     student = await actors.signup("STUDENT")
     base = await _transcribed(client, app.state.audio_storage, student)
     status = (await client.post(CONSENTS, json=_grant(CHILD), headers=student.headers)).json()
@@ -193,7 +207,12 @@ async def test_guardian_links_renew_expire_and_rate_limit(  # type: ignore[no-un
     client: httpx.AsyncClient, actors, app
 ) -> None:
     endpoints._guardian_hits.clear()
-    _settings(app, ai_teens_enabled=True, ai_teen_guardian_required=True)
+    _settings(
+        app,
+        ai_teens_enabled=True,
+        ai_teen_guardian_identity_verified=True,
+        ai_teen_guardian_required=True,
+    )
     student = await actors.signup("STUDENT")
     first = (await client.post(CONSENTS, json=_grant(TEEN), headers=student.headers)).json()
     second = (await client.post(f"{CONSENTS}/me/guardian-link", headers=student.headers)).json()
@@ -273,3 +292,19 @@ async def test_transcript_is_minimized_before_sending_but_stored_as_is(  # type:
     assert "홍길순" in transcript["segments"][4]["text"]
     summary = (await client.get(f"{base}/summary", headers=student.headers)).json()
     assert summary["feedback_id"]
+
+
+async def test_teen_blocked_until_guardian_identity_method_confirmed(  # type: ignore[no-untyped-def]
+    client: httpx.AsyncClient, actors, app
+) -> None:
+    """v1.6.2 운영 기본: AI_TEENS_ENABLED가 켜져 있어도 보호자 본인 확인 방식이 확인되기 전에는
+    만 14~17세 외부 AI를 막는다. AI와 무관한 녹음·대본은 그대로."""
+    endpoints._guardian_hits.clear()
+    _settings(app, ai_teens_enabled=True, ai_teen_guardian_required=True)
+    student = await actors.signup("STUDENT")
+    base = await _transcribed(client, app.state.audio_storage, student)
+    status = (await client.post(CONSENTS, json=_grant(TEEN), headers=student.headers)).json()
+    assert (status["is_valid"], status["reason"]) == (False, "TEEN_NOT_ENABLED")
+    assert not status.get("guardian_token")  # 보호자 링크도 발급하지 않음
+    assert (await client.post(f"{base}/summary", headers=student.headers)).status_code == 409
+    assert (await client.get(f"{base}/transcript", headers=student.headers)).status_code == 200

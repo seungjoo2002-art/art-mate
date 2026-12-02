@@ -11,7 +11,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, Response, status
 
 from app.api.deps import AppSettings, DbSession, OptionalStorage, require_user_types
 from app.api.responses import AUTH_ERRORS, error_responses
@@ -136,9 +136,22 @@ async def list_attempts(
 
 @router.get("/attempts/{attempt_id}", summary="응시 상세", responses=READ_ERRORS)
 async def get_attempt(
-    attempt_id: uuid.UUID, owner: Student, session: DbSession, settings: AppSettings
+    attempt_id: uuid.UUID,
+    owner: Student,
+    session: DbSession,
+    settings: AppSettings,
+    request: Request,
+    background: BackgroundTasks,
 ) -> AttemptDetail:
-    return await MockExamService(session, settings).get(owner, attempt_id)
+    detail = await MockExamService(session, settings).get(owner, attempt_id)
+    # v1.6.2 분석 대기 중에 화면이 상태를 확인하면: 오래 대기한 작업이 있을 때 Worker 재요청
+    if detail.comparison.status in ("QUEUED", "RUNNING"):
+        state = request.app.state
+        if getattr(state, "worker_dispatcher", None) is not None:
+            from app.services.worker_dispatch import sweep_with_new_session
+
+            background.add_task(sweep_with_new_session, state)
+    return detail
 
 
 @router.post(
@@ -179,10 +192,24 @@ async def request_analysis(
     session: DbSession,
     settings: AppSettings,
     storage: OptionalStorage,
+    request: Request,
+    background: BackgroundTasks,
 ) -> ComparisonState:
-    return await MockExamService(session, settings, storage).request_analysis(
+    state = await MockExamService(session, settings, storage).request_analysis(
         owner, attempt_id, user.access_token
     )
+    # v1.6.2 큐에 넣은 즉시 처리: API 서버에서 바로(선택) 또는 Worker 실행 요청
+    # (이전에는 5분 주기 점검까지 기다렸다)
+    if state.status == "QUEUED":
+        from app.services.inline_worker import inline_enabled, run_inline_mock_exam
+
+        if inline_enabled(settings):
+            background.add_task(run_inline_mock_exam, request.app.state)
+        else:
+            dispatcher = getattr(request.app.state, "worker_dispatcher", None)
+            if dispatcher is not None:
+                background.add_task(dispatcher.notify, settings, "mock_exam_analyze")
+    return state
 
 
 @router.get(
