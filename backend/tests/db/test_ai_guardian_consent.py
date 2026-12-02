@@ -35,8 +35,14 @@ CHILD = "2015-05"  # 만 11세
 ADULT = "2001-07"
 
 
-def _grant(birth: str) -> dict:
-    return {"policy_version": AI_VERSION, "agreed": True, "birth_year_month": birth}
+def _grant(birth: str, attested: bool = True) -> dict:
+    # v1.6.3 미성년자는 '보호자 동의를 받았다'·'안내 확인' 본인 체크 필수 (성인에게는 무시)
+    return {
+        "policy_version": AI_VERSION,
+        "agreed": True,
+        "birth_year_month": birth,
+        "minor_attested": attested,
+    }
 
 
 def _settings(app, **changes) -> None:  # type: ignore[no-untyped-def]
@@ -308,3 +314,34 @@ async def test_teen_blocked_until_guardian_identity_method_confirmed(  # type: i
     assert not status.get("guardian_token")  # 보호자 링크도 발급하지 않음
     assert (await client.post(f"{base}/summary", headers=student.headers)).status_code == 409
     assert (await client.get(f"{base}/transcript", headers=student.headers)).status_code == 200
+
+
+async def test_minor_attestation_age_lock_and_18_is_minor(  # type: ignore[no-untyped-def]
+    client: httpx.AsyncClient, actors, app
+) -> None:
+    """v1.6.3: 만 14~18세는 본인 체크 2개 필수(기록만, 보호자 확인 아님), 생년월은 처음 동의 때
+    고정, 만 18세도 미성년자(민법). 보호자 본인 확인 방식이 확인되기 전에는 외부 AI 차단."""
+    import datetime as _dt
+
+    endpoints._guardian_hits.clear()
+    _settings(app, ai_teens_enabled=True, ai_teen_guardian_required=True)
+    student = await actors.signup("STUDENT")
+    eighteen = f"{_dt.date.today().year - 18}-01"
+    missing = await client.post(
+        CONSENTS, json=_grant(eighteen, attested=False), headers=student.headers
+    )
+    assert missing.status_code == 422
+    assert missing.json()["error"]["code"] == "AI_MINOR_ATTESTATION_REQUIRED"
+    ok = (await client.post(CONSENTS, json=_grant(eighteen), headers=student.headers)).json()
+    assert ok["consent"]["age_band"] == "TEEN" and ok["consent"]["minor_attested_at"]
+    assert (ok["is_valid"], ok["reason"]) == (False, "TEEN_NOT_ENABLED")
+    assert ok["birth_year_month"] == eighteen
+    # 성인 생년월로 바꿔 우회 시도 → 거절
+    bypass = await client.post(CONSENTS, json=_grant(ADULT), headers=student.headers)
+    assert bypass.status_code == 409 and bypass.json()["error"]["code"] == "AI_AGE_LOCKED"
+    me = (await client.get(f"{CONSENTS}/me", headers=student.headers)).json()
+    assert me["consent"]["age_band"] == "TEEN" and not me["is_valid"]
+    # 철회 가능 (기록은 이력으로 남음)
+    assert (await client.delete(f"{CONSENTS}/me", headers=student.headers)).status_code == 204
+    after = (await client.get(f"{CONSENTS}/me", headers=student.headers)).json()
+    assert after["reason"] == "NOT_CONSENTED"

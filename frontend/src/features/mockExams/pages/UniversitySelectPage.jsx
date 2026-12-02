@@ -89,7 +89,7 @@ function UniversityItem({ university: u, open, onPreparing }) {
   const head = (
     <span className={styles.itemRow}>
       <span className={styles.uniHead}>
-        <UniversityLogo university={u} />
+        <UniversityLogo university={u} size={44} />
         <span className={styles.uniName}>{universityName(u)}</span>
       </span>
       {canEnterUniversity(u) && <ChevronRight size={18} aria-hidden />}

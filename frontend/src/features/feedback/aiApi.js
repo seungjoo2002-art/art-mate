@@ -15,11 +15,22 @@ export const revokeAiConsent = (purpose = 'FEEDBACK_SUMMARY') => {
  * AI 전송 동의 (v0.9.6). birthYearMonth 'YYYY-MM'은 서버가 나이 구간 계산에만 쓰고 저장하지 않는다.
  * 보호자 확인이 필요하면(만 14세 미만 등) 응답에 guardian_token(한 번만) → 보호자 확인 링크로 보낸다
  */
-export const saveAiConsent = ({ purpose = 'FEEDBACK_SUMMARY', policyVersion, birthYearMonth }) => {
+export const saveAiConsent = ({
+  purpose = 'FEEDBACK_SUMMARY',
+  policyVersion,
+  birthYearMonth,
+  minorAttested = false,
+}) => {
   consentCache = null
   return api('/ai-processing-consents', {
     method: 'POST',
-    body: { purpose, policy_version: policyVersion, agreed: true, birth_year_month: birthYearMonth },
+    body: {
+      purpose,
+      policy_version: policyVersion,
+      agreed: true,
+      birth_year_month: birthYearMonth,
+      minor_attested: minorAttested,
+    },
   })
 }
 

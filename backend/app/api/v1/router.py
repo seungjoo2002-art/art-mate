@@ -15,7 +15,6 @@ from app.api.v1.endpoints import (
     admin,
     ai_feedback,
     ai_revisions,
-    ai_safety,
     artworks,
     classes,
     community,
@@ -39,7 +38,6 @@ api_v1_router.include_router(admin.router)
 api_v1_router.include_router(dataset.consents)
 api_v1_router.include_router(dataset.admin)
 api_v1_router.include_router(ai_feedback.consents)
-api_v1_router.include_router(ai_safety.router)
 api_v1_router.include_router(ai_feedback.guardian_consents)
 api_v1_router.include_router(ai_feedback.owner_processing)
 api_v1_router.include_router(ai_feedback.staff_processing)

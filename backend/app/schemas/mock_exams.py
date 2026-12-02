@@ -40,6 +40,7 @@ class TrendText(BaseModel):
 
 class UniversityBrief(BaseModel):
     id: uuid.UUID
+    slug: str = Field(description="대학 식별자 (v1.6.3 화면의 로고 매핑 키)")
     name: str
     campus: str | None
     logo_url: str | None = Field(description="공식 로고 (없으면 화면이 기본 아이콘)")

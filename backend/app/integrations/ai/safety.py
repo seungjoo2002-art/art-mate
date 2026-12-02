@@ -227,5 +227,8 @@ class ModeratedImageEditor:
         result = await self.inner.edit(images=images, prompt=prompt, size=size, user_key=user_key)
         code, hit = await self._check_images([result.image])
         if code:
-            raise self._error(code, hit, called=True)
+            err = self._error(code, hit, called=True)
+            # v1.6.3 결과는 버리지만 이미 과금된 호출 → 응답 토큰으로 비용을 기록하게 넘긴다
+            err.result = result  # type: ignore[attr-defined]
+            raise err
         return result

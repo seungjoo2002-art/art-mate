@@ -19,7 +19,7 @@ from tests.db.conftest import Actor, World
 from tests.fake_ai import FakeFetcher, FakeLlm, FakeStt
 
 API = "/api/v1"
-GROWTH_VERSION = "2026-12-growth-v2"
+GROWTH_VERSION = "2026-12-growth-v3"
 
 
 @dataclass
@@ -351,7 +351,7 @@ async def test_report_dedupe_stale_regenerate_and_ai_narrative(  # type: ignore[
     # AI 설명문: 첨삭 요약 동의(FEEDBACK_SUMMARY)로는 안 된다 → SKIPPED
     await client.post(
         f"{API}/ai-processing-consents",
-        json={"policy_version": "2026-12-ai-v2", "agreed": True, "birth_year_month": "2000-01"},
+        json={"policy_version": "2026-12-ai-v3", "agreed": True, "birth_year_month": "2000-01"},
         headers=student.headers,
     )
     skipped = await client.post(

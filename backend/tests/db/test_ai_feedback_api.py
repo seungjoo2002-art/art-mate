@@ -19,7 +19,7 @@ from tests.fake_ai import SEGMENTS, FakeFetcher, FakeLlm, FakeStt, ai_json
 from tests.fake_storage import FakeStorage
 
 API = "/api/v1"
-AI_VERSION = "2026-12-ai-v2"
+AI_VERSION = "2026-12-ai-v3"
 
 
 @dataclass

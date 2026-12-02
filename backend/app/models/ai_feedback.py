@@ -102,6 +102,9 @@ class AiProcessingConsent(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # 보호자 확인 링크 토큰의 SHA-256 (원문은 저장하지 않음), 만료 시각
     guardian_token_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
     guardian_token_expires_at: Mapped[datetime | None]
+    # v1.6.3 미성년자(만 14~18세) 확인 기록: "보호자에게 동의를 받았다"는 학생 본인 체크 시각.
+    # 보호자 동의·본인인증이 끝났다는 뜻이 아니다 (보호자 확인은 guardian_confirmed_at)
+    minor_attested_at: Mapped[datetime | None]
 
 
 class AiProcessingJob(UUIDPrimaryKeyMixin, TimestampMixin, Base):

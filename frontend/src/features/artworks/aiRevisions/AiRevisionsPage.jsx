@@ -28,7 +28,7 @@ import {
   statusText,
 } from './revisionView'
 import styles from './AiRevisionsPage.module.css'
-import { ReportAiButton } from '../../aiSafety/ReportAiButton'
+import { AiDisclosure } from '../../aiSafety/AiDisclosure'
 
 const POLL_MS = 4000
 const MODES = [
@@ -443,7 +443,7 @@ function Improvements({ revision }) {
           </li>
         ))}
       </ol>
-      <ReportAiButton targetType="AI_REVISION" targetId={revision.id} />
+      <AiDisclosure />
     </section>
   )
 }

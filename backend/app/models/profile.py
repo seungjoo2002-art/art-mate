@@ -39,6 +39,9 @@ class Profile(TimestampMixin, Base):
     practical_type: Mapped[PracticalType | None] = mapped_column(
         enum_column(PracticalType, "practical_type")
     )
+    # v1.6.3 AI 이용 연령 확인용 생년월 (YYYY-MM, 처음 AI 동의 때 한 번 저장·학생이 바꿀 수 없음).
+    # 연령을 바꿔 미성년자 제한을 우회하지 못하게 하고, 만 19세가 되면 다시 동의할 때 성인으로 판정
+    ai_birth_year_month: Mapped[str | None] = mapped_column(String(7))
     # v0.9 F-1 학습 목표 (모두 선택, 학원 가입과 무관)
     grade: Mapped[StudentGrade | None] = mapped_column(enum_column(StudentGrade, "grade"))
     learning_goal: Mapped[str | None] = mapped_column(String(500))

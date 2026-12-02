@@ -134,7 +134,7 @@ const REASON_TEXT = {
   NOT_CONSENTED: '합격작 비교 분석을 받으려면 외부 AI(OpenAI) 이미지 전송 동의가 필요해요.',
   PROVIDER_AGE_RESTRICTED:
     'AI 서비스 이용 조건에 따라 만 18세 미만은 지금은 합격작 비교 분석을 이용할 수 없어요.',
-  TEEN_NOT_ENABLED: '만 14~17세 학생의 외부 AI 기능은 보호자 본인 확인 절차를 준비 중이라 잠시 쉬고 있어요. 응시·제출·아카이브는 그대로 쓸 수 있어요.',
+  TEEN_NOT_ENABLED: '만 19세 미만 학생의 외부 AI 기능은 보호자 동의 확인 방식을 준비 중이라 잠시 쉬고 있어요. 응시·제출·아카이브는 그대로 쓸 수 있어요.',
   UNDER_14_BLOCKED: '만 14세 미만은 지금은 이용할 수 없어요.',
   GUARDIAN_PENDING: '보호자 확인을 기다리고 있어요.',
   FINAL_PHOTO_CHANGED: '제출한 완성작 사진이 바뀌어 이전 분석 결과를 보여 주지 않아요.',

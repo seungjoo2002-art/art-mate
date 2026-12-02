@@ -28,8 +28,8 @@ from tests.fake_ai import FakeFetcher, FakeImageEditor, FakeLlm, FakeStt, FakeUp
 from tests.fake_storage import FakeStorage
 
 API = "/api/v1"
-VISUAL_VERSION = "2026-12-visual-v1"
-AI_VERSION = "2026-12-ai-v2"
+VISUAL_VERSION = "2026-12-visual-v2"
+AI_VERSION = "2026-12-ai-v3"
 NOTE_TEXT = (
     "구도는 화면 중앙에 안정적으로 잘 잡았다. 오른쪽 컵의 명암이 너무 약해서 형태가 떠 보인다. "
     "어두운 면을 한 톤 더 눌러서 덩어리감을 살려라.\n시간 안에 배경까지 마무리하지 못했다."
@@ -947,6 +947,7 @@ async def test_teen_visual_consent_requires_guardian(  # type: ignore[no-untyped
             "policy_version": VISUAL_VERSION,
             "agreed": True,
             "birth_year_month": f"{year}-01",
+            "minor_attested": True,
             "purpose": "VISUAL_CRITIQUE",
         },
         headers=teen.headers,
@@ -959,7 +960,12 @@ async def test_teen_visual_consent_requires_guardian(  # type: ignore[no-untyped
     # 요약 동의는 기존 설정대로 (보호자 확인 요구 꺼짐 → 바로 유효)
     summary = await client.post(
         f"{API}/ai-processing-consents",
-        json={"policy_version": AI_VERSION, "agreed": True, "birth_year_month": f"{year}-01"},
+        json={
+            "policy_version": AI_VERSION,
+            "agreed": True,
+            "birth_year_month": f"{year}-01",
+            "minor_attested": True,
+        },
         headers=teen.headers,
     )
     assert summary.json()["is_valid"] is True
@@ -1099,3 +1105,66 @@ async def test_expired_or_missing_upload_url_falls_back(  # type: ignore[no-unty
         app, "SELECT params FROM ai_processing_jobs WHERE revision_id = :r", r=second.json()["id"]
     )
     assert "result_upload_url" not in params[0][0]
+
+
+# ================================================ v1.6.3 안전 검사 차단 시 비용 기록
+
+
+async def test_blocked_result_cost_is_recorded_once_and_counts_for_limits(  # type: ignore[no-untyped-def]
+    client: httpx.AsyncClient, actors, app
+) -> None:
+    """결과 이미지가 생성 후 안전 검사에 걸려도 이미 과금된 호출 → 응답 토큰으로 비용을 기록한다.
+    학생에게는 결과를 주지 않고(FAILED·AI_CONTENT_FLAGGED, 이미지 없음), 비용 근거는 TOKENS.
+    같은 호출 비용은 한 번만 기록되고, 서비스 월 비용 합계(한도 계산)에 포함된다."""
+    import json as _json
+
+    from app.integrations.ai.safety import ModeratedImageEditor, Moderator
+    from app.services.ai_revisions import month_spent_usd
+    from tests.conftest import make_settings
+
+    calls = {"n": 0}
+
+    def moderation(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        body = _json.loads(request.content)
+        is_output = calls["n"] == 3  # 입력 이미지 → 지시문 → 결과 이미지 순
+        hit = is_output and body["input"][0]["type"] == "image_url"
+        return httpx.Response(
+            200, json={"results": [{"flagged": hit, "categories": {"sexual": hit}}]}
+        )
+
+    editor = FakeImageEditor()
+    runner = JobRunner(
+        app.state.database,
+        app.state.settings,
+        stt=FakeStt(),
+        llm=FakeLlm(),
+        fetcher=FakeFetcher(app.state.storage),
+        worker_id="w-v163",
+        image_editor=ModeratedImageEditor(
+            editor,
+            Moderator(make_settings(openai_api_key="k"), transport=httpx.MockTransport(moderation)),
+        ),
+    )
+    world = World(runner, editor, FakeLlm(), app.state.storage, app.state.revision_storage)
+    student, _s, made = await _request_one(client, world, actors)
+    assert await world.drain() == 1
+    assert len(editor.calls) == 1  # 실제 이미지 생성 1회 (재시도·중복 호출 없음)
+    row = (
+        await _sql(
+            app,
+            "SELECT status, error_code, api_call_count, output_tokens, estimated_cost_usd,"
+            " cost_basis, storage_path FROM artwork_ai_revisions WHERE id = :i",
+            i=made["id"],
+        )
+    )[0]
+    assert row[0] == "FAILED" and row[1] == "AI_CONTENT_FLAGGED"
+    assert row[2] == 1 and row[3] > 0 and float(row[4]) > 0  # 비용 기록 1회
+    assert row[5] == "TOKENS"
+    # 결과 이미지는 저장·제공하지 않음 (예약 경로에 파일 없음)
+    assert row[6] is None or row[6] not in app.state.revision_storage.objects
+    view = (await client.get(f"{API}/ai-revisions/{made['id']}", headers=student.headers)).json()
+    assert view["status"] == "FAILED" and not view.get("url")
+    async with app.state.database.session_factory() as s:
+        spent = await month_spent_usd(s)
+    assert float(spent) == pytest.approx(float(row[4]))  # 서비스 월 비용 합계에 포함

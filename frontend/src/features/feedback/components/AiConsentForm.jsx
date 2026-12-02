@@ -2,7 +2,16 @@ import { useState } from 'react'
 import { Button, Card, Checkbox, Select } from '../../../components/ui'
 import { toErrorMessage } from '../../../utils/errorMessages'
 import { renewGuardianLink, saveAiConsent } from '../aiApi'
-import { BLOCKED_REASONS, consentCopy, consentReasonMessage, guardianLink } from '../consentCopy'
+import {
+  BLOCKED_REASONS,
+  MINOR_CHECKS,
+  MINOR_NOTICE,
+  ageFromBirth,
+  consentCopy,
+  consentReasonMessage,
+  guardianLink,
+  isMinorAge,
+} from '../consentCopy'
 import styles from './ConsentForm.module.css'
 
 const THIS_YEAR = new Date().getFullYear()
@@ -80,21 +89,28 @@ function GuardianLinkPanel({ token, purpose }) {
 
 /**
  * AI 전송 동의 (녹음 동의와 별개, v0.9.6).
- * 생년월로 나이 구간만 확인 → 성인은 바로 유효, 만 18세 미만은 보호자 링크, 만 13세 미만은 이용 불가 안내.
+ * 생년월로 나이 구간 확인 (v1.6.3: 처음 동의 때 계정에 저장·고정). 만 19세 이상은 바로 유효,
+ * 만 14~18세는 미성년자 안내 + 필수 확인 2개(학생 본인 확인 기록, 보호자 동의 확인 아님),
+ * 만 14세 미만은 이용 불가 안내. 외부 AI 허용 여부는 서버가 판정한다.
  * status: GET /ai-processing-consents/me 응답 (provider·reason·required_version)
  */
 export default function AiConsentForm({ purpose = 'FEEDBACK_SUMMARY', status, onSaved }) {
   const copy = consentCopy(purpose, status.provider)
   const [agreed, setAgreed] = useState(false)
-  const [year, setYear] = useState('')
-  const [month, setMonth] = useState('')
+  // v1.6.3 저장된 생년월이 있으면 그대로 쓰고 바꿀 수 없다 (연령 우회 방지, 서버도 확인)
+  const locked = status.birth_year_month || null
+  const [year, setYear] = useState(locked ? locked.slice(0, 4) : '')
+  const [month, setMonth] = useState(locked ? locked.slice(5, 7) : '')
+  const [minorChecks, setMinorChecks] = useState(MINOR_CHECKS.map(() => false))
   const [result, setResult] = useState(null) // 저장 후 아직 유효하지 않은 동의 상태
   const [formError, setFormError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
   const pending = result ?? (status.reason === 'GUARDIAN_PENDING' ? status : null)
   const blockedReason = BLOCKED_REASONS.find((reason) => reason === (result ?? status).reason)
-  const canSubmit = agreed && year && month && !submitting
+  const minor = isMinorAge(ageFromBirth(year, month))
+  const canSubmit =
+    agreed && year && month && (!minor || minorChecks.every(Boolean)) && !submitting
 
   async function handleSubmit() {
     setSubmitting(true)
@@ -104,6 +120,7 @@ export default function AiConsentForm({ purpose = 'FEEDBACK_SUMMARY', status, on
         purpose,
         policyVersion: status.required_version,
         birthYearMonth: `${year}-${month}`,
+        minorAttested: minor && minorChecks.every(Boolean),
       })
       if (saved.is_valid) {
         onSaved()
@@ -160,6 +177,7 @@ export default function AiConsentForm({ purpose = 'FEEDBACK_SUMMARY', status, on
           placeholder="연도"
           options={YEARS}
           value={year}
+          disabled={Boolean(locked)}
           onChange={(e) => setYear(e.target.value)}
         />
         <Select
@@ -167,8 +185,30 @@ export default function AiConsentForm({ purpose = 'FEEDBACK_SUMMARY', status, on
           placeholder="월"
           options={MONTHS}
           value={month}
+          disabled={Boolean(locked)}
           onChange={(e) => setMonth(e.target.value)}
         />
+        {locked && (
+          <p className={styles.version}>
+            처음 입력한 생년월로 나이를 확인해요. 생년월은 바꿀 수 없어요.
+          </p>
+        )}
+        {minor && (
+          <div className={styles.minor} role="group" aria-label="미성년자 AI 이용 확인">
+            <p className={styles.sub}>{MINOR_NOTICE}</p>
+            {MINOR_CHECKS.map((label, i) => (
+              <Checkbox
+                key={label}
+                checked={minorChecks[i]}
+                onChange={(checked) =>
+                  setMinorChecks((prev) => prev.map((v, j) => (j === i ? checked : v)))
+                }
+              >
+                {label}
+              </Checkbox>
+            ))}
+          </div>
+        )}
         <Checkbox checked={agreed} onChange={setAgreed}>
           {copy.agree}
         </Checkbox>

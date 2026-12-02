@@ -116,7 +116,12 @@ async def test_minor_gets_transcript_but_nothing_is_sent(  # type: ignore[no-unt
     student = await actors.signup("STUDENT")
     pending = await client.post(
         f"{API}/ai-processing-consents",
-        json={"policy_version": AI_VERSION, "agreed": True, "birth_year_month": "2010-05"},
+        json={
+            "policy_version": AI_VERSION,
+            "agreed": True,
+            "birth_year_month": "2010-05",
+            "minor_attested": True,
+        },
         headers=student.headers,
     )
     assert pending.json()["reason"] == "TEEN_NOT_ENABLED"  # 배포 기본값: 만 14~17세 전송 차단

@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# v1.6.3 대학 로고 최적화 사본 (사용 승인 전 공개 저장소·운영 배포 제외)
+public/university-logos/

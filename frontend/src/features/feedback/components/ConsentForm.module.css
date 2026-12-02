@@ -51,3 +51,13 @@
   color: var(--color-danger);
   font-size: var(--text-sm);
 }
+
+/* v1.6.3 미성년자 안내·필수 확인 */
+.minor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2, 8px);
+  padding: var(--space-3, 12px);
+  border-radius: var(--radius-md, 12px);
+  background: var(--color-primary-soft);
+}

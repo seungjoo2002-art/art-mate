@@ -11,13 +11,15 @@ import styles from './AuthForm.module.css'
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-function validate({ displayName, email, password, agreed }) {
+function validate({ displayName, email, password, agreed, over14 }) {
   const errors = {}
   if (!displayName.trim()) errors.displayName = '공개 닉네임을 입력해 주세요.'
   else if (displayName.trim().length > 50) errors.displayName = '50자 이하로 입력해 주세요.'
   if (!EMAIL_PATTERN.test(email)) errors.email = '올바른 이메일 주소를 입력해 주세요.'
   if (password.length < 8) errors.password = '비밀번호는 8자 이상이어야 해요.'
   if (!agreed) errors.agreed = '약관에 동의해 주세요.'
+  // v1.6.3 개인정보 보호법 제22조의2: 만 14세 미만은 법정대리인 동의 확인 절차가 없어 가입 불가
+  if (!over14) errors.over14 = '만 14세 이상만 가입할 수 있어요.'
   return errors
 }
 
@@ -29,6 +31,7 @@ export default function SignupPage() {
     email: '',
     password: '',
     agreed: false,
+    over14: false,
   })
   const [errors, setErrors] = useState({})
   const [formError, setFormError] = useState('')
@@ -134,6 +137,10 @@ export default function SignupPage() {
               개인정보 처리방침 · AI 처리 안내 보기
             </Link>
             {errors.agreed && <p className={styles.formError}>{errors.agreed}</p>}
+            <Checkbox checked={form.over14} onChange={update('over14')}>
+              만 14세 이상입니다. (만 14세 미만은 가입할 수 없어요)
+            </Checkbox>
+            {errors.over14 && <p className={styles.formError}>{errors.over14}</p>}
             {formError && <p className={styles.formError}>{formError}</p>}
 
             <Button type="submit" size="compact" disabled={submitting}>

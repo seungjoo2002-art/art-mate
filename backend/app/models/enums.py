@@ -1131,6 +1131,14 @@ class AiSafetyReason(StrEnum):
     SELF_HARM_RISK = "SELF_HARM_RISK"  # 자해 위험 신호 (자동)
 
 
+class CostBasis(StrEnum):
+    """v1.6.3 외부 AI 호출 비용의 근거 (AI 수정본)."""
+
+    NONE = "NONE"  # 비용 없음 (보내지 않았거나 처리되지 않은 오류)
+    TOKENS = "TOKENS"  # API 응답의 토큰 사용량 × 공식 단가 (결과를 학생에게 주지 않았어도 포함)
+    ESTIMATED = "ESTIMATED"  # 응답을 받지 못해 1회 예상 비용으로 보수적 기록
+
+
 class AiSafetyStatus(StrEnum):
     OPEN = "OPEN"  # 접수
     IN_REVIEW = "IN_REVIEW"  # 검토 중 (v1.6.2)

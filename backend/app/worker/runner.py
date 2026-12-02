@@ -34,7 +34,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import func, select, text, update
+from sqlalchemy import case, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import timezone as clock
@@ -73,6 +73,7 @@ from app.models.enums import (
     AiJobType,
     AiRevisionStatus,
     ConsentType,
+    CostBasis,
     FeedbackItemKind,
     FeedbackItemOrigin,
     FeedbackSource,
@@ -595,51 +596,26 @@ class JobRunner:
     async def _safety_report(
         self, job_id: uuid.UUID, job_type: AiJobType, failure: JobFailure
     ) -> None:
-        """v1.6.1 Moderation이 막은 작업 → 운영자 검토용 자동 안전 신고 (원문 없이 분류만)."""
-        from app.integrations.ai.safety import AI_SELF_HARM_RISK, SAFETY_CODES
-        from app.models.ai_safety import AiSafetyReport
-        from app.models.enums import AiSafetyReason, AiSafetySource, AiSafetyTarget
+        """Moderation이 막은 작업 → 모니터링 로그 (v1.6.3: 신고 행·운영자 알림은 만들지 않는다).
+
+        차단 사실은 작업 행(status FAILED, last_error_code AI_CONTENT_FLAGGED/AI_SELF_HARM_RISK)에
+        남고, 학생에게는 결과 대신 안내(자해 위험이면 상담 전화)가 보인다.
+        로그에는 원문·개인정보가 없다.
+        """
+        from app.integrations.ai.safety import SAFETY_CODES
 
         if failure.code not in SAFETY_CODES:
             return
-        target = {
-            AiJobType.SUMMARIZE: AiSafetyTarget.FEEDBACK_SUMMARY,
-            AiJobType.GROWTH_REPORT: AiSafetyTarget.GROWTH,
-            AiJobType.PRACTICE_RECOMMEND: AiSafetyTarget.GROWTH,
-            AiJobType.IMAGE_REVISE: AiSafetyTarget.AI_REVISION,
-            AiJobType.MOCK_EXAM_ANALYZE: AiSafetyTarget.MOCK_EXAM,
-        }.get(job_type, AiSafetyTarget.JOB)
         text = str(failure)
         cats = text.split("categories=", 1)[1].split(",") if "categories=" in text else []
-        async with self._session() as session:
-            job = await session.get(AiProcessingJob, job_id)
-            if job is None:
-                return
-            report_id = uuid.uuid4()
-            session.add(
-                AiSafetyReport(
-                    id=report_id,
-                    user_id=job.owner_id,
-                    source=AiSafetySource.AUTO,
-                    target_type=target,
-                    target_id=None,
-                    job_id=job_id,
-                    reason=AiSafetyReason.SELF_HARM_RISK
-                    if failure.code == AI_SELF_HARM_RISK
-                    else AiSafetyReason.AUTO_FLAGGED,
-                    categories=[c[:40] for c in cats if c][:10],
-                )
-            )
-            await session.flush()
-            # 운영자 알림 (v1.6.2) — 자해 위험은 [고위험]으로
-            await NotificationService(session).ai_safety_report(
-                report_id, high_risk=failure.code == AI_SELF_HARM_RISK
-            )
-            await session.commit()
-        # 운영 모니터링: 로그 경고 (원문·개인정보 없음)
         logger.warning(
-            "ai safety report created",
-            extra={"job_id": str(job_id), "code": failure.code, "categories": cats[:10]},
+            "ai output blocked by safety check",
+            extra={
+                "job_id": str(job_id),
+                "job_type": job_type.value,
+                "code": failure.code,
+                "categories": [c[:40] for c in cats if c][:10],
+            },
         )
 
     # ------------------------------------------------------------------ checks
@@ -1415,6 +1391,7 @@ class JobRunner:
         image_tokens: int = 0,
         output_tokens: int = 0,
         cost_override: Decimal | None = None,
+        cost_basis: CostBasis = CostBasis.NONE,
         **values: Any,
     ) -> None:
         """이미지 수정 API 호출 1번의 사용량·예상 비용을 수정본과 작업에 누적 (성공·실패 모두).
@@ -1432,6 +1409,17 @@ class JobRunner:
                 output_tokens=output_tokens,
             )
         )
+        if cost_basis != CostBasis.NONE:
+            # v1.6.3 비용 근거: 응답 토큰(TOKENS) / 응답 없이 1회 추정(ESTIMATED).
+            # 한 번이라도 추정이 섞이면 ESTIMATED로 남긴다 (확정으로 보이지 않게)
+            values["cost_basis"] = (
+                CostBasis.ESTIMATED
+                if cost_basis == CostBasis.ESTIMATED
+                else case(
+                    (ArtworkAiRevision.cost_basis == CostBasis.ESTIMATED, CostBasis.ESTIMATED),
+                    else_=CostBasis.TOKENS,
+                )
+            )
         async with self._session() as session:
             await session.execute(
                 update(ArtworkAiRevision)
@@ -1600,7 +1588,10 @@ class JobRunner:
                 # 자동으로 다시 보내지 않는다 (학생이 직접 다시 만들 수 있음).
                 # 비용은 모르므로 1회 예상 비용으로 기록 (예산 계산에 포함)
                 await self._add_revision_usage(
-                    revision_id, job_id, cost_override=self._estimated_call_cost()
+                    revision_id,
+                    job_id,
+                    cost_override=self._estimated_call_cost(),
+                    cost_basis=CostBasis.ESTIMATED,
                 )
                 raise JobFailure(
                     "IMAGE_RESULT_UNKNOWN",
@@ -1690,13 +1681,27 @@ class JobRunner:
                 images=images, prompt=prompt, size=size, user_key=owner_key
             )
         except ImageEditError as exc:
-            if exc.called:
+            billed = getattr(exc, "result", None)
+            if billed is not None:
+                # v1.6.3 결과를 받았지만 안전 검사로 차단 → 학생에게 주지 않되 사용량으로 비용 기록
+                await self._add_revision_usage(
+                    revision_id,
+                    job_id,
+                    text_tokens=billed.input_text_tokens
+                    or max(0, billed.input_tokens - billed.input_image_tokens),
+                    image_tokens=billed.input_image_tokens,
+                    output_tokens=billed.output_tokens,
+                    cost_basis=CostBasis.TOKENS,
+                    api_finished_at=func.now(),
+                )
+            elif exc.called:
                 # 처리 여부가 불분명한 호출(응답 대기 초과 등)은 예상 비용으로 보수적 기록
                 unknown = exc.code == "IMAGE_RESULT_UNKNOWN"
                 await self._add_revision_usage(
                     revision_id,
                     job_id,
                     cost_override=self._estimated_call_cost() if unknown else None,
+                    cost_basis=CostBasis.ESTIMATED if unknown else CostBasis.NONE,
                 )
             if exc.retryable:
                 # 처리되지 않은 것이 확실한 오류만 재시도한다 → '보냈음' 표시를 지운다
@@ -1718,6 +1723,7 @@ class JobRunner:
             text_tokens=text_tokens,
             image_tokens=result.input_image_tokens,
             output_tokens=result.output_tokens,
+            cost_basis=CostBasis.TOKENS,
             api_finished_at=func.now(),
         )
         try:

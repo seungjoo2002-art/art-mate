@@ -96,7 +96,7 @@ with sync_playwright() as p:
     check("학생 프로필 생성", me.get("user_type") == "STUDENT", str(me.get("user_type")))
     httpx.patch(f"{API}/users/me", headers=h("student"), json={"practical_type": "DRAWING"})
     httpx.post(f"{API}/ai-processing-consents", headers=h("student"),
-               json={"policy_version": "2026-12-ai-v2", "agreed": True, "birth_year_month": "2000-01"})
+               json={"policy_version": "2026-12-ai-v3", "agreed": True, "birth_year_month": "2000-01"})
 
     # --- 데이터 부족 상태 (확정 첨삭 0) --------------------------------------------------
     go(student, "/archive?tab=report")

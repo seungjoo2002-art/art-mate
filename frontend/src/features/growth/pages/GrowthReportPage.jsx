@@ -12,7 +12,7 @@ import { getReport, regenerateReport } from '../api'
 import WeaknessAnalysis from '../components/WeaknessAnalysis'
 import { PERIOD_LABELS } from '../labels'
 import styles from './GrowthReportPage.module.css'
-import { ReportAiButton } from '../../aiSafety/ReportAiButton'
+import { AiDisclosure } from '../../aiSafety/AiDisclosure'
 
 export default function GrowthReportPage() {
   const { reportId } = useParams()
@@ -84,7 +84,6 @@ export default function GrowthReportPage() {
         <WeaknessAnalysis analysis={report.statistics} />
 
         <Narrative
-          reportId={report.id}
           narrative={narrative}
           busy={busy}
           onRequest={() => regenerate(true)}
@@ -105,7 +104,7 @@ function formatDot(iso) {
 }
 
 /** AI 설명문 (통계와 분리해서 "AI가 정리한 설명"으로 표시) */
-function Narrative({ reportId, narrative, busy, onRequest, onConsent }) {
+function Narrative({ narrative, busy, onRequest, onConsent }) {
   if (!narrative) return null
   const { status, error_code: code, content } = narrative
 
@@ -125,7 +124,7 @@ function Narrative({ reportId, narrative, busy, onRequest, onConsent }) {
             ))}
           </ul>
         )}
-        <ReportAiButton targetType="GROWTH" targetId={reportId} />
+        <AiDisclosure />
       </section>
     )
   }

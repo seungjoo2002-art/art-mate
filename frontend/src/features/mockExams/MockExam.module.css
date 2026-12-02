@@ -68,6 +68,14 @@
   object-fit: contain;
 }
 
+/* v1.6.3 실제 로고: 흰 바탕 로고가 카드 위에서 떠 보이지 않게 얇은 테두리만 (회색 처리·흐림 없음) */
+.logoImage {
+  background: #fff;
+  border: 1px solid var(--color-border);
+  padding: 2px;
+  box-sizing: border-box;
+}
+
 img.logo {
   background: var(--color-surface);
 }

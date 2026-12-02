@@ -220,7 +220,7 @@ class Settings(BaseSettings):
     # 외부 AI 전송 동의서 버전. 바꾸면 학생은 새 버전에 다시 동의해야 AI 요약을 요청할 수 있다
     # v2 (v0.9.6): 제공자 OpenAI, 연령 확인, 미성년자 보호자 동의
     ai_consent_version: str = Field(
-        default="2026-12-ai-v2", min_length=1, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"
+        default="2026-12-ai-v3", min_length=1, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"
     )
 
     # --- AI 시각적 첨삭 (v1.3, AI 수정본) ------------------------------------
@@ -273,7 +273,7 @@ class Settings(BaseSettings):
     )
     # 작품 이미지 외부 전송 동의서 버전 (첨삭 요약·성장 분석 동의와 별개)
     ai_visual_consent_version: str = Field(
-        default="2026-12-visual-v1", min_length=1, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"
+        default="2026-12-visual-v2", min_length=1, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"
     )
     # OpenAI 문서상 ZDR 호환 이미지 모델 (2026-11 확인). 만 14세 미만은 이 목록의 모델 +
     # AI_ZDR_APPROVED(조직에 ZDR이 실제로 승인·적용됨)일 때만 허용
@@ -350,7 +350,7 @@ class Settings(BaseSettings):
     mock_exam_gemini_minors_allowed: bool = False
     # 학생 작품 합격작 비교 동의서 버전 (Gemini 전송, 다른 AI 동의와 별개)
     ai_mock_exam_consent_version: str = Field(
-        default="2026-12-mock-v1", min_length=1, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"
+        default="2026-12-mock-v2", min_length=1, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"
     )
 
     # --- AI 첨삭 학습 데이터셋 (v0.9.8) --------------------------------------
@@ -366,7 +366,7 @@ class Settings(BaseSettings):
     growth_ai_enabled: bool = False
     # 성장 분석 목적의 외부 AI 전송 동의서 버전 (첨삭 요약 동의와 별개)
     ai_growth_consent_version: str = Field(
-        default="2026-12-growth-v2", min_length=1, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"
+        default="2026-12-growth-v3", min_length=1, max_length=20, pattern=r"^[A-Za-z0-9._-]+$"
     )
     # 분석 대상(승인된 첨삭이 있는) 작품이 이보다 적으면 INSUFFICIENT_DATA
     growth_min_artworks: int = Field(default=3, ge=1, le=50)
