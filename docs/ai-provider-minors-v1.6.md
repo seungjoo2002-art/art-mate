@@ -68,3 +68,26 @@ API 서버(Render)와 Worker(GitHub Actions Variables)는 같은 값이어야 �
 롤백: Render·Vercel은 이전 배포로 되돌리기(Instant Rollback), 기능만 끌 때는 `MOCK_EXAM_ANALYSIS_ENABLED=false`.
 DB 0018~0020은 추가 전용이라 이전 코드(0017)와 호환된다 (`ahead` 상태로 정상 동작). DB 되돌리기가 꼭 필요하면 배포 전 백업
 (`artmate-backups/prod-before-0018-*.dump`)으로 복구한다.
+
+## 7. v1.6.1 OpenAI Under-18 API guidance 대응 (2026-12-02)
+
+출처: https://developers.openai.com/api/docs/guides/safety-checks/under-18-api-guidance (날짜 표기 없음, 2026-12-02 열람)
+
+| 가이드 항목 (원문 요지) | 구분 | ART MATE 구현 |
+| --- | --- | --- |
+| 아동 보호·개인정보 법 준수 ("must comply … COPPA") | must | 국내법: 만 14세 미만 차단(법정대리인 동의 확인 방법 미구현), 처리방침·국외 이전 고지, 기능별 동의·철회 |
+| 연령에 맞는 콘텐츠 필터 ("age-appropriate content filters") | must(예시) | **신규**: 모든 AI 글 출력·입력 이미지를 `omni-moderation-latest`로 검사 → 걸리면 결과 숨김(`AI_CONTENT_FLAGGED`). 이미지: 성적·자해 분류 차단(폭력 묘사는 미술 주제일 수 있어 통과). Moderation 실패 시 결과 숨김(fail closed) |
+| 모니터링·신고·고위험 대응 경로 ("monitoring and reporting mechanisms, including escalation paths") | must(예시) | **신규**: 입력 글 자해 위험 → 처리 중단(`AI_SELF_HARM_RISK`) + 상담 전화(109·1388) 안내 + 자동 안전 신고. 학생 'AI 결과 신고'(하루 10건). 운영자 `GET /admin/ai-safety-reports`·처리 완료. Worker 경고 로그 `ai safety report created` |
+| 미성년자에게 AI 고지 ("age-appropriate disclosures") | must(예시) | AI 결과 아래 고지 문구(사람이 쓴 글이 아님·틀릴 수 있음·신고 가능), 동의 화면 |
+| 연령 확인 ("age assurance … where required or otherwise appropriate") | 조건부 | 동의 때 생년월로 연령 구간 판정(생년월 미저장). 본인인증 기반 확인은 없음 (§8 한계) |
+| 만 13세 미만(또는 디지털 동의 연령) 데이터는 ZDR 전 처리 금지 | should not | 만 14세 미만 전체 차단 (`AI_UNDER14_ENABLED=false`, ZDR 미승인) |
+| OpenAI 안전 도구 활용 | should | Moderation, `safety_identifier`(사용자 ID 해시) — **신규** 텍스트·이미지 분석 요청에도 전송 |
+| 최신 플래그십 모델 사용 | should | 특징 `gpt-6.1-terra`, 글 `gpt-6-luna`(저비용). 비용 때문에 권장과 다름 — 출력은 Moderation·금지 표현 검사로 보완 |
+
+## 8. 14~17세 보호자 확인 절차와 한계
+
+1. 학생이 동의 화면에서 생년월 입력 → 만 14~17세면 동의가 `GUARDIAN_PENDING`으로 저장, 보호자 링크(무작위 토큰, DB에는 SHA-256만, 7일 유효, 1회용) 발급.
+2. 학생이 링크를 보호자에게 전달 → 보호자 화면(로그인 없음)에서 처리 내용 확인 후 이름·관계(부모/법정대리인) 입력과 동의 체크 → `guardian_confirmed_at`·이름·관계 기록. 링크는 즉시 무효.
+3. 보호자 확인 전에는 외부 AI 전송 안 함(API·Worker 모두 확인). 동의 철회(마이페이지)·버전 변경·연령 구간 변경 시 이전 동의는 철회 처리(이력 보존), 대기 중 작업은 취소.
+
+한계: 보호자 본인 확인(휴대폰·이메일 인증)이 없어 링크를 받은 사람이 보호자인지 시스템이 검증하지 못한다. 국내법상 만 14세 이상은 본인 동의로 충분하고 OpenAI 약관 §3.3(c)는 확인 방법을 정하지 않지만, 더 강한 확인이 필요하면 보호자 휴대폰 본인인증 연동을 추가해야 한다 (외부 인증 서비스 가입 필요).

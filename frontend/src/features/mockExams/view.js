@@ -1,3 +1,4 @@
+import { SAFETY_MESSAGES } from '../aiSafety/messages'
 // 실기 모의고사 화면 계산 (순수 함수, view.test.js)
 
 export const TREND_PREPARING = '합격작 경향 분석 준비 중'
@@ -129,6 +130,7 @@ export const canEnterUniversity = (card) => card.exam_data === 'AVAILABLE'
 // ---------------------------------------------------------------------------- v1.5 비교 분석 상태
 
 const REASON_TEXT = {
+  ...SAFETY_MESSAGES,
   NOT_CONSENTED: '합격작 비교 분석을 받으려면 외부 AI(OpenAI) 이미지 전송 동의가 필요해요.',
   PROVIDER_AGE_RESTRICTED:
     'AI 서비스 이용 조건에 따라 만 18세 미만은 지금은 합격작 비교 분석을 이용할 수 없어요.',

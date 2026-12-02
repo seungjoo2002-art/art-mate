@@ -96,7 +96,7 @@ class OpenAiClient:
         self._transport = transport
 
     def _body(self, system: str, prompt: str, schema: dict[str, Any]) -> dict[str, Any]:
-        return {
+        body: dict[str, Any] = {
             "model": self.model_name,
             "instructions": system,
             "input": prompt,
@@ -112,6 +112,12 @@ class OpenAiClient:
             "max_output_tokens": self._max_output_tokens,
             "store": False,
         }
+        # v1.6.1 남용 감지용 사용자 식별자 (ID 해시, Worker가 작업마다 설정)
+        from app.integrations.ai.safety import current_safety_identifier
+
+        if sid := current_safety_identifier():
+            body["safety_identifier"] = sid
+        return body
 
     async def generate(self, *, system: str, prompt: str, schema: dict[str, Any]) -> LlmResponse:
         body = self._body(system, prompt, schema)

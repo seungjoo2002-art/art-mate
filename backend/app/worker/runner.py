@@ -528,6 +528,17 @@ class JobRunner:
             job = await session.get(AiProcessingJob, job_id)
             assert job is not None
             job_type = job.job_type
+            owner_id = job.owner_id
+        # v1.6.1 OpenAI safety_identifier (사용자 ID 해시) — 이 작업 동안만
+        from app.integrations.ai.safety import current_user_key
+
+        user_token = current_user_key.set(str(owner_id))
+        try:
+            await self._run_handler(job_id, job_type)
+        finally:
+            current_user_key.reset(user_token)
+
+    async def _run_handler(self, job_id: uuid.UUID, job_type: AiJobType) -> None:
         handlers: dict[AiJobType, Callable[[uuid.UUID], Awaitable[None]]] = {
             AiJobType.TRANSCRIBE: self._transcribe,
             AiJobType.SUMMARIZE: self._summarize,
@@ -543,11 +554,56 @@ class JobRunner:
             await self._cancel(job_id, cancelled.code)
         except JobFailure as failure:
             await self._fail(job_id, failure)
+            await self._safety_report(job_id, job_type, failure)
         except Exception as exc:  # 예상 못한 오류: 재시도 (내용은 로그에 남기지 않음)
             logger.exception("job crashed", extra={"job_id": str(job_id)})
             await self._fail(
                 job_id, JobFailure("INTERNAL_ERROR", type(exc).__name__, retryable=True)
             )
+
+    async def _safety_report(
+        self, job_id: uuid.UUID, job_type: AiJobType, failure: JobFailure
+    ) -> None:
+        """v1.6.1 Moderation이 막은 작업 → 운영자 검토용 자동 안전 신고 (원문 없이 분류만)."""
+        from app.integrations.ai.safety import AI_SELF_HARM_RISK, SAFETY_CODES
+        from app.models.ai_safety import AiSafetyReport
+        from app.models.enums import AiSafetyReason, AiSafetySource, AiSafetyTarget
+
+        if failure.code not in SAFETY_CODES:
+            return
+        target = {
+            AiJobType.SUMMARIZE: AiSafetyTarget.FEEDBACK_SUMMARY,
+            AiJobType.GROWTH_REPORT: AiSafetyTarget.GROWTH,
+            AiJobType.PRACTICE_RECOMMEND: AiSafetyTarget.GROWTH,
+            AiJobType.IMAGE_REVISE: AiSafetyTarget.AI_REVISION,
+            AiJobType.MOCK_EXAM_ANALYZE: AiSafetyTarget.MOCK_EXAM,
+        }.get(job_type, AiSafetyTarget.JOB)
+        text = str(failure)
+        cats = text.split("categories=", 1)[1].split(",") if "categories=" in text else []
+        async with self._session() as session:
+            job = await session.get(AiProcessingJob, job_id)
+            if job is None:
+                return
+            session.add(
+                AiSafetyReport(
+                    id=uuid.uuid4(),
+                    user_id=job.owner_id,
+                    source=AiSafetySource.AUTO,
+                    target_type=target,
+                    target_id=None,
+                    job_id=job_id,
+                    reason=AiSafetyReason.SELF_HARM_RISK
+                    if failure.code == AI_SELF_HARM_RISK
+                    else AiSafetyReason.AUTO_FLAGGED,
+                    categories=[c[:40] for c in cats if c][:10],
+                )
+            )
+            await session.commit()
+        # 운영 모니터링: 로그 경고 (원문·개인정보 없음)
+        logger.warning(
+            "ai safety report created",
+            extra={"job_id": str(job_id), "code": failure.code, "categories": cats[:10]},
+        )
 
     # ------------------------------------------------------------------ checks
 

@@ -1,3 +1,4 @@
+import { SAFETY_MESSAGES } from '../aiSafety/messages'
 // 녹음의 전사·요약 상태를 화면 상태 하나로 정리 (docs/frontend-integration-v0.6.md §6)
 
 const ACTIVE = ['QUEUED', 'RUNNING']
@@ -20,6 +21,7 @@ const PERMANENT_ERRORS = {
   SOURCE_URL_EXPIRED: '변환 대기 시간이 길어 다시 요청이 필요해요.',
   RECORDING_CONSENT_REVOKED: '녹음 동의가 철회되어 취소됐어요.',
   AI_CONSENT_REVOKED: 'AI 정리 동의가 철회되어 취소됐어요.',
+  ...SAFETY_MESSAGES,
 }
 
 function jobMessage(job) {

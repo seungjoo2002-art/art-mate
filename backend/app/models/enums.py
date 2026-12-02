@@ -1103,3 +1103,33 @@ ART_FEATURE_CATEGORY_LABELS: dict[ArtFeatureCategory, str] = {
     ArtFeatureCategory.TECHNIQUE: "독특한 표현 기법",
     ArtFeatureCategory.OTHER: "기타 (새로 발견한 특징)",
 }
+
+
+# ---------------------------------------------------------------- v1.6.1 AI 안전 신고 (Under-18)
+
+
+class AiSafetySource(StrEnum):
+    AUTO = "AUTO"  # Moderation 자동 감지 (출력 부적절·입력 자해 위험)
+    USER = "USER"  # 학생이 AI 결과를 신고
+
+
+class AiSafetyTarget(StrEnum):
+    JOB = "JOB"  # 처리 작업 (자동 감지)
+    FEEDBACK_SUMMARY = "FEEDBACK_SUMMARY"  # 첨삭 AI 정리
+    GROWTH = "GROWTH"  # 성장 리포트·맞춤 과제
+    AI_REVISION = "AI_REVISION"  # AI 수정본 이미지
+    MOCK_EXAM = "MOCK_EXAM"  # 합격작 비교 분석
+
+
+class AiSafetyReason(StrEnum):
+    INAPPROPRIATE = "INAPPROPRIATE"  # 부적절·불쾌한 내용
+    HARMFUL = "HARMFUL"  # 위험·해로운 내용
+    WRONG = "WRONG"  # 사실과 다르거나 작품과 맞지 않음
+    OTHER = "OTHER"
+    AUTO_FLAGGED = "AUTO_FLAGGED"  # 자동 감지
+    SELF_HARM_RISK = "SELF_HARM_RISK"  # 자해 위험 신호 (자동)
+
+
+class AiSafetyStatus(StrEnum):
+    OPEN = "OPEN"
+    RESOLVED = "RESOLVED"
