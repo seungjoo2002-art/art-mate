@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react'
+import { useConfirm } from '../../app/providers/ConfirmContext'
 import { ImagePlus, Mic } from 'lucide-react'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import FullScreenStatus from '../../components/layout/FullScreenStatus'
@@ -55,6 +56,7 @@ export default function ExamProgressPage() {
 }
 
 function ExamProgress({ artwork, timer, onPhotoChanged }) {
+  const confirm = useConfirm()
   const navigate = useNavigate()
   const options = useOptions()
   const [memo, setMemo] = useState('')
@@ -134,8 +136,14 @@ function ExamProgress({ artwork, timer, onPhotoChanged }) {
       navigate(`/artworks/${artwork.id}/exam/result`, { replace: true })
     })
 
-  const cancel = () => {
-    if (!window.confirm('시험을 취소할까요? 이 시험 작품과 올린 사진·메모가 모두 삭제돼요.')) return
+  const cancel = async () => {
+    const ok = await confirm({
+      title: '시험을 취소할까요?',
+      message: '이 시험 작품과 올린 사진·메모가 모두 삭제돼요.',
+      confirmLabel: '시험 취소하기',
+      danger: true,
+    })
+    if (!ok) return
     run(async () => {
       await deleteArtwork(artwork.id)
       navigate('/practice', { replace: true })

@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
-import { ChevronRight, Sparkles } from 'lucide-react'
+import { ChevronRight, Paintbrush } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { getRevisionFeature, getRevisionSummaryShared } from './api'
 import styles from './AiRevisionLink.module.css'
 
 /**
- * 아카이브 상세: 단계 '피드백 보기' 바로 아래 '✨ AI 수정본 보기 (N개)' (v1.3).
+ * 아카이브 상세: 단계 '피드백 보기' 바로 아래 'AI 수정본 보기 (N개)' (v1.3).
  * 수정본 이미지는 여기 펼치지 않고 단계별 AI 수정본 화면으로 이동한다.
  * 기능이 꺼져 있고(운영자 확인 전) 이 단계에 수정본도 없으면 버튼을 보여 주지 않는다.
  */
@@ -38,7 +38,7 @@ export default function AiRevisionLink({ artworkId, stageId, stageLabel, photoId
       className={styles.link}
       aria-label={`${stageLabel} AI 수정본 보기 ${state.count}개`}
     >
-      <Sparkles size={16} aria-hidden className={styles.icon} />
+      <Paintbrush size={16} aria-hidden className={styles.icon} />
       <span className={styles.label}>
         AI 수정본 보기 ({state.count}개){state.inProgress > 0 && ' · 만드는 중'}
       </span>

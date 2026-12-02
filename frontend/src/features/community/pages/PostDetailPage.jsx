@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react'
+import { useConfirm } from '../../../app/providers/ConfirmContext'
 import { Flag, Heart, PenLine, Trash2 } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import FullScreenStatus from '../../../components/layout/FullScreenStatus'
@@ -26,6 +27,7 @@ import { REPORT_REASONS, postCategory } from '../labels'
 import styles from './PostDetailPage.module.css'
 
 export default function PostDetailPage() {
+  const confirm = useConfirm()
   const { postId } = useParams()
   const navigate = useNavigate()
   const load = useCallback(() => getPost(postId), [postId])
@@ -60,9 +62,15 @@ export default function PostDetailPage() {
 
   async function handleDelete() {
     const message = post.artwork_id
-      ? '게시물을 삭제할까요? 이 작품의 커뮤니티 공유도 함께 중단돼요. 다시 올리려면 공유 동의를 새로 해야 해요.'
-      : '게시물을 삭제할까요? 삭제하면 되돌릴 수 없어요.'
-    if (!window.confirm(message)) return
+      ? '이 작품의 커뮤니티 공유도 함께 중단돼요. 다시 올리려면 공유 동의를 새로 해야 해요.'
+      : '삭제하면 되돌릴 수 없어요.'
+    const ok = await confirm({
+      title: '게시물을 삭제할까요?',
+      message,
+      confirmLabel: '삭제하기',
+      danger: true,
+    })
+    if (!ok) return
     try {
       // 내 게시물엔 artwork_id가 있음 → 공유 철회(게시물도 삭제됨). 없으면 게시물만 삭제
       if (post.artwork_id) await revokeCommunitySharing(post.artwork_id)
@@ -149,6 +157,7 @@ export default function PostDetailPage() {
 }
 
 function Comments({ post, onChanged }) {
+  const confirm = useConfirm()
   const options = useOptions()
   const load = useCallback(() => listComments(post.id), [post.id])
   const { data, reload } = useAsync(load)
@@ -280,8 +289,12 @@ function Comments({ post, onChanged }) {
                       type="button"
                       className={styles.textButton}
                       disabled={busy}
-                      onClick={() =>
-                        window.confirm('댓글을 삭제할까요?') && run(() => deleteComment(c.id))
+                      onClick={async () =>
+                        (await confirm({
+                          title: '댓글을 삭제할까요?',
+                          confirmLabel: '삭제하기',
+                          danger: true,
+                        })) && run(() => deleteComment(c.id))
                       }
                     >
                       삭제

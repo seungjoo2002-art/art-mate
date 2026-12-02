@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react'
+import { useConfirm } from '../../../app/providers/ConfirmContext'
 import { PencilLine, Share2, Trash2 } from 'lucide-react'
 import { useNavigate, useParams } from 'react-router-dom'
 import FullScreenStatus from '../../../components/layout/FullScreenStatus'
@@ -42,6 +43,7 @@ import styles from './ArtworkPage.module.css'
 const showAlert = (el) => el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
 
 export default function ArtworkDetailPage({ renderTimeline }) {
+  const confirm = useConfirm()
   const { artworkId } = useParams()
   const navigate = useNavigate()
   const load = useCallback(() => getArtwork(artworkId), [artworkId])
@@ -102,18 +104,27 @@ export default function ArtworkDetailPage({ renderTimeline }) {
     })
 
   // 교체: 지금 보는 사진 자리에 (등록 순서·단계·대표 여부 그대로. 교체 전 사진을 본 피드백은 그대로)
-  function handleReplace(stage, photo, file) {
-    const message =
-      '지금 보는 사진을 새로 고른 사진으로 교체할까요?\n' +
-      '이 사진을 보고 받은 피드백은 교체 전 사진을 그대로 기억해요.'
-    if (!window.confirm(message)) return
+  async function handleReplace(stage, photo, file) {
+    const ok = await confirm({
+      title: '사진을 교체할까요?',
+      message:
+        '지금 보는 사진을 새로 고른 사진으로 바꿔요. 이 사진을 보고 받은 피드백은 교체 전 사진을 그대로 기억해요.',
+      confirmLabel: '교체하기',
+    })
+    if (!ok) return
     run(stage, () =>
       uploadStagePhoto(artwork.id, stageValue(stage), file, { replacesPhotoId: photo.id }),
     )
   }
 
-  function handleDeletePhoto(stage, photo) {
-    if (!window.confirm('이 사진을 삭제할까요? 이 사진을 기준으로 한 피드백 기록은 남아요.')) return
+  async function handleDeletePhoto(stage, photo) {
+    const ok = await confirm({
+      title: '이 사진을 삭제할까요?',
+      message: '이 사진을 기준으로 한 피드백 기록은 남아요.',
+      confirmLabel: '삭제하기',
+      danger: true,
+    })
+    if (!ok) return
     run(stage, () => deletePhoto(artwork.id, photo.id))
   }
 
@@ -132,7 +143,13 @@ export default function ArtworkDetailPage({ renderTimeline }) {
   }
 
   async function handleDeleteArtwork() {
-    if (!window.confirm('작품을 삭제할까요? 사진과 녹음도 모두 삭제되고 되돌릴 수 없어요.')) return
+    const ok = await confirm({
+      title: '작품을 삭제할까요?',
+      message: '사진과 녹음도 모두 삭제되고 되돌릴 수 없어요.',
+      confirmLabel: '삭제하기',
+      danger: true,
+    })
+    if (!ok) return
     setDeleting(true)
     setActionError('')
     try {

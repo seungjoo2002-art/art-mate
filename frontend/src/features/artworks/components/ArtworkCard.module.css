@@ -85,7 +85,7 @@
 }
 
 .emptyHint {
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 1.35;
   color: var(--color-text-muted);
 }
@@ -136,7 +136,7 @@
 
 .tag,
 .tagSoft {
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 1.6;
 }
 

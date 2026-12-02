@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react'
+import { useConfirm } from '../../../app/providers/ConfirmContext'
 import { useAsync } from '../../../hooks/useAsync'
 import { prepareImageFiles } from '../../../lib/imageFile'
 import { toErrorMessage } from '../../../utils/errorMessages'
@@ -13,6 +14,7 @@ import styles from './ReferenceGrid.module.css'
  * 완료한 작품에도 추가할 수 있다 (작업 기록이 아닌 참고 자료). onChanged: 목록이 바뀐 뒤
  */
 export default function ReferencePhotoManager({ artworkId, onChanged }) {
+  const confirm = useConfirm()
   const load = useCallback(() => listReferencePhotos(artworkId), [artworkId])
   const { data, error, reload } = useAsync(load)
   const refresh = useCallback(() => {
@@ -56,7 +58,12 @@ export default function ReferencePhotoManager({ artworkId, onChanged }) {
   }
 
   async function handleDelete(photo) {
-    if (!window.confirm('이 원본 사진을 삭제할까요?')) return
+    const ok = await confirm({
+      title: '이 원본 사진을 삭제할까요?',
+      confirmLabel: '삭제하기',
+      danger: true,
+    })
+    if (!ok) return
     await run(async () => {
       try {
         await deleteReferencePhoto(artworkId, photo.id)

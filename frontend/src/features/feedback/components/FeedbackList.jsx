@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useConfirm } from '../../../app/providers/ConfirmContext'
 import { Mic, Trash2 } from 'lucide-react'
 import { useOptions } from '../../../hooks/useOptions'
 import { formatUploadedAt } from '../../../utils/date'
@@ -32,6 +33,7 @@ export default function FeedbackList({
   renderFeedbackExtras,
   renderPhotoExtras,
 }) {
+  const confirm = useConfirm()
   const options = useOptions()
   const { items, error, reload, reloadRecordings, reloadNotes } = useArtworkFeedback(artworkId)
   const [busyId, setBusyId] = useState(null)
@@ -63,8 +65,14 @@ export default function FeedbackList({
     }
   }
 
-  function handleDelete(recording) {
-    if (!window.confirm('이 녹음을 삭제할까요? 삭제하면 되돌릴 수 없어요.')) return
+  async function handleDelete(recording) {
+    const ok = await confirm({
+      title: '이 녹음을 삭제할까요?',
+      message: '삭제하면 되돌릴 수 없어요.',
+      confirmLabel: '삭제하기',
+      danger: true,
+    })
+    if (!ok) return
     run(recording.id, () => deleteRecording(artworkId, recording.id))
   }
 

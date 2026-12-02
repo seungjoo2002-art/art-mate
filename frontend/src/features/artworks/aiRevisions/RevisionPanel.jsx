@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Sparkles } from 'lucide-react'
+import { Paintbrush } from 'lucide-react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Button, Checkbox } from '../../../components/ui'
 import { usePolling } from '../../../hooks/usePolling'
@@ -16,7 +16,7 @@ const BLOCKED = {
 }
 
 /**
- * 단계별 피드백 화면 (v1.3): 지금 사진의 'AI 수정에 반영할 개선사항' + '✨ 피드백 반영 수정하기'.
+ * 단계별 피드백 화면 (v1.3): 지금 사진의 'AI 수정에 반영할 개선사항' + '피드백 반영 수정하기'.
  * 개선사항은 기존 AI 첨삭 정리(부족한 점·수정 방법)에서 서버가 모은 것 (이 사진 피드백만).
  * 사진을 넘기면 photo가 바뀌어 개선사항·버튼 상태도 그 사진 것으로 바뀐다 (사진마다 key로 새로 그림).
  * 생성은 서버 작업이라 화면을 나가도 계속되고, 돌아오면 최근 수정본 상태를 다시 보여 준다.
@@ -135,7 +135,7 @@ export default function RevisionPanel({ artworkId, stageId, photo, feedbackKey }
   return (
     <section className={styles.panel} aria-label="AI 수정에 반영할 개선사항">
       <h3 className={styles.title}>
-        <Sparkles size={16} aria-hidden />
+        <Paintbrush size={16} aria-hidden />
         AI 수정에 반영할 개선사항
       </h3>
 
@@ -220,7 +220,7 @@ export default function RevisionPanel({ artworkId, stageId, photo, feedbackKey }
             }
             disabled={!canCreate}
           >
-            <Sparkles size={18} aria-hidden />
+            <Paintbrush size={18} aria-hidden />
             {busy ? '요청하는 중…' : pending ? '만드는 중…' : '피드백 반영 수정하기'}
           </Button>
           {limit && <p className={styles.caption}>{limit}</p>}
