@@ -12,7 +12,7 @@ import datetime as dt
 import uuid
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, Response, status
 
 from app.api.deps import (
     AcademyStaff,
@@ -86,6 +86,23 @@ BucketQ = Annotated[Literal["week", "month"], Query(description="기간별 추�
 StatusQ = Annotated[list[RecommendationStatus] | None, Query(alias="status")]
 
 
+def _kick(request: Request, background: BackgroundTasks, reason: str) -> None:
+    """v1.6.2 AI 작업을 큐에 넣은 즉시 Worker 실행 요청 (예전에는 주기 점검까지 수 분 대기)."""
+    state = request.app.state
+    dispatcher = getattr(state, "worker_dispatcher", None)
+    if dispatcher is not None:
+        background.add_task(dispatcher.notify, state.settings, reason)
+
+
+def _sweep(request: Request, background: BackgroundTasks) -> None:
+    """상태 확인 때: 오래 대기한 작업이 있으면 Worker 재요청 (프로세스당 간격 제한)."""
+    state = request.app.state
+    if getattr(state, "worker_dispatcher", None) is not None:
+        from app.services.worker_dispatch import sweep_with_new_session
+
+        background.add_task(sweep_with_new_session, state)
+
+
 def _svc(session, settings) -> GrowthService:  # type: ignore[no-untyped-def]
     return GrowthService(session, settings)
 
@@ -126,8 +143,17 @@ async def my_summary(
     "(최소 간격 GROWTH_BRIEFING_REFRESH_MINUTES).",
     responses=AUTH_ERRORS,
 )
-async def my_briefing(owner: Student, session: DbSession, settings: AppSettings) -> Briefing:
-    return await GrowthInsightService(_svc(session, settings)).briefing(owner)
+async def my_briefing(
+    owner: Student,
+    session: DbSession,
+    settings: AppSettings,
+    request: Request,
+    background: BackgroundTasks,
+) -> Briefing:
+    briefing = await GrowthInsightService(_svc(session, settings)).briefing(owner)
+    # v1.6.2 자동 새로고침이 AI 설명문 작업을 넣었을 수 있음 → 오래 대기한 작업 재요청
+    _sweep(request, background)
+    return briefing
 
 
 @me.get(
@@ -226,11 +252,15 @@ async def create_my_report(
     owner: Student,
     session: DbSession,
     settings: AppSettings,
+    request: Request,
+    background: BackgroundTasks,
 ) -> ReportRead:
     svc = _svc(session, settings)
     scope = await _student_scope(svc, owner, data.scope, data.academy_id)
     report, created = await svc.create_report(scope, data, owner)
     response.status_code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
+    if report.ai_narrative.status == "PENDING":
+        _kick(request, background, "growth_report")
     return report
 
 
@@ -249,11 +279,19 @@ async def list_my_reports(
 
 @me.get("/reports/{report_id}", summary="성장 리포트 상세", responses=READ)
 async def get_my_report(
-    report_id: uuid.UUID, owner: Student, session: DbSession, settings: AppSettings
+    report_id: uuid.UUID,
+    owner: Student,
+    session: DbSession,
+    settings: AppSettings,
+    request: Request,
+    background: BackgroundTasks,
 ) -> ReportRead:
     svc = _svc(session, settings)
     scope = Scope(owner.id, GrowthScope.ALL)
-    return await svc.report_read(scope, await svc.get_report(scope, report_id))
+    report = await svc.report_read(scope, await svc.get_report(scope, report_id))
+    if report.ai_narrative.status == "PENDING":
+        _sweep(request, background)
+    return report
 
 
 @me.post(
@@ -270,6 +308,8 @@ async def regenerate_my_report(
     owner: Student,
     session: DbSession,
     settings: AppSettings,
+    request: Request,
+    background: BackgroundTasks,
     data: ReportRegenerate | None = None,
 ) -> ReportRead:
     svc = _svc(session, settings)
@@ -278,6 +318,8 @@ async def regenerate_my_report(
         Scope(owner.id, GrowthScope.ALL), report_id, owner, data.include_ai_narrative
     )
     response.status_code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
+    if report.ai_narrative.status == "PENDING":
+        _kick(request, background, "growth_report")
     return report
 
 
@@ -300,11 +342,15 @@ async def generate_my_recommendations(
     owner: Student,
     session: DbSession,
     settings: AppSettings,
+    request: Request,
+    background: BackgroundTasks,
 ) -> GenerationResult:
     svc = _svc(session, settings)
     scope = await _student_scope(svc, owner, data.scope, data.academy_id)
     result = await svc.generate_recommendations(scope, data, owner)
     response.status_code = {"CREATED": 201, "EXISTING": 200, "QUEUED": 202}[result.status]
+    if result.status == "QUEUED":
+        _kick(request, background, "practice_recommend")
     return result
 
 
@@ -580,9 +626,17 @@ async def compare_my_artworks(
 
 @me.get("/jobs/{job_id}", summary="AI 생성 작업 상태 (리포트 설명문·AI 추천)", responses=READ)
 async def my_growth_job(
-    job_id: uuid.UUID, owner: Student, session: DbSession, settings: AppSettings
+    job_id: uuid.UUID,
+    owner: Student,
+    session: DbSession,
+    settings: AppSettings,
+    request: Request,
+    background: BackgroundTasks,
 ) -> JobRead:
-    return await _svc(session, settings).job_for_owner(owner, job_id)
+    job = await _svc(session, settings).job_for_owner(owner, job_id)
+    if job.status in ("QUEUED", "RUNNING"):
+        _sweep(request, background)
+    return job
 
 
 # ============================================================================ 강사

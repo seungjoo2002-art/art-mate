@@ -920,3 +920,31 @@ async def test_new_data_supersedes_open_recommendations(  # type: ignore[no-unty
     assert {s[0] for s in statuses} == {"SUPERSEDED"}
     visible = (await client.get(f"{API}/growth/me/recommendations", headers=student.headers)).json()
     assert visible["total"] == 2  # 대체된 추천은 목록에서 빠짐
+
+
+async def test_growth_ai_requests_dispatch_worker_immediately(  # type: ignore[no-untyped-def]
+    client: httpx.AsyncClient, actors, app, worker
+) -> None:
+    """v1.6.2 운영 측정: 성장 리포트 AI 설명문·AI 과제가 Worker 즉시 실행을 요청하지 않아
+    주기 점검까지 6분 넘게 대기했다. 이제 작업을 넣는 즉시 workflow_dispatch를 보낸다."""
+    from tests.db.test_worker_redispatch import GitHubMock, _dispatch_on
+
+    github = GitHubMock()
+    _dispatch_on(app, github, worker_dispatch_min_interval_seconds=0)
+    student = await actors.signup("STUDENT")
+    await _seed_example(client, app, student)
+    await _growth_consent(client, student)
+    report = await client.post(
+        f"{API}/growth/me/reports",
+        json={"period": "ALL", "include_ai_narrative": True},
+        headers=student.headers,
+    )
+    assert report.json()["ai_narrative"]["status"] == "PENDING"
+    queued = await client.post(
+        f"{API}/growth/me/recommendations",
+        json={"scope": "PERSONAL", "use_ai": True},
+        headers=student.headers,
+    )
+    assert queued.status_code == 202
+    dispatches = [c for c in github.calls if c.url.path.endswith("/dispatches")]
+    assert len(dispatches) == 2
