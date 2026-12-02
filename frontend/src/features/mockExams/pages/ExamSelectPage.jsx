@@ -91,7 +91,7 @@ function ExamSelect({ selection }) {
             <span className={styles.uniName}>{universityName(university)}</span>
             <StatusBadge status={university.data_status} />
           </span>
-          <UniversityTrend card={university} />
+          <UniversityTrend card={university} showBasis />
         </Card>
 
         {selection.years.length === 0 ? (
