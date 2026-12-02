@@ -25,13 +25,15 @@ NOW = dt.datetime(2026, 11, 13, tzinfo=dt.UTC)
         ("2012-12", AiAgeBand.UNDER_14),
         ("2013-01", AiAgeBand.UNDER_14),
         ("2016-05", AiAgeBand.UNDER_14),  # 10세
-        # 만 18세 경계
-        ("2008-11", AiAgeBand.TEEN),  # 11월 말 생일 → 아직 17세
-        ("2008-10", AiAgeBand.ADULT),  # 18세
+        # v1.6.3 민법상 성년 만 19세 경계 (만 18세는 미성년자 = TEEN)
+        ("2008-11", AiAgeBand.TEEN),  # 아직 17세
+        ("2008-10", AiAgeBand.TEEN),  # 18세 → 미성년자
+        ("2007-11", AiAgeBand.TEEN),  # 11월 말 생일 → 아직 18세
+        ("2007-10", AiAgeBand.ADULT),  # 19세
         ("1990-05", AiAgeBand.ADULT),
     ],
 )
-def test_age_band_korean_14_and_18_boundaries(birth: str, band: AiAgeBand) -> None:
+def test_age_band_korean_14_and_19_boundaries(birth: str, band: AiAgeBand) -> None:
     assert policy.age_band(birth, TODAY) == band
 
 
@@ -53,7 +55,7 @@ def _consent(**overrides) -> AiProcessingConsent:  # type: ignore[no-untyped-def
         "user_id": uuid.uuid4(),
         "provider": AiProvider.OPENAI,
         "purpose": PURPOSE,
-        "policy_version": "2026-12-ai-v2",
+        "policy_version": "2026-12-ai-v3",
         "granted_by": ConsentGrantor.SELF,
         "granted_at": NOW,
         "revoked_at": None,

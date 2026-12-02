@@ -36,8 +36,6 @@ export default function ProtectedRoute() {
   }
   if (status !== 'ready') return <AuthStatusScreen />
 
-  // v1.6.2 운영자는 안전 신고 검토 화면으로
-  if (profile.user_type === 'ADMIN') return <Navigate to="/admin/ai-safety" replace />
   // 예전에 강사로 가입한 계정
   if (profile.user_type !== 'STUDENT') {
     return (

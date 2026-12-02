@@ -421,6 +421,7 @@ async def _submitted(
                 "policy_version": app.state.settings.ai_mock_exam_consent_version,
                 "agreed": True,
                 "birth_year_month": birth,
+                "minor_attested": True,
                 "purpose": "MOCK_EXAM_COMPARISON",
             },
             headers=student.headers,
@@ -909,6 +910,7 @@ async def test_v16_teen_guardian_limits_and_notification(  # type: ignore[no-unt
             "policy_version": app.state.settings.ai_mock_exam_consent_version,
             "agreed": True,
             "birth_year_month": teen_birth,
+            "minor_attested": True,
             "purpose": "MOCK_EXAM_COMPARISON",
         },
         headers=teen.headers,
@@ -1028,73 +1030,34 @@ async def test_flagged_feedback_is_hidden_and_auto_reported(  # type: ignore[no-
     assert detail["comparison"]["status"] == "FAILED"
     assert detail["comparison"]["reason"] == "AI_CONTENT_FLAGGED"
     assert detail.get("feedback") is None  # 걸린 글은 보여 주지 않음
-    rows = await _sql(
+    # v1.6.3: 차단 기록은 작업 행에만 (신고 행·운영자 알림 없음), 비용 기록은 그대로
+    job = await _sql(
         app,
-        "SELECT source, target_type, reason, categories, job_id IS NOT NULL FROM ai_safety_reports",
+        "SELECT status, last_error_code FROM ai_processing_jobs"
+        " WHERE job_type = 'MOCK_EXAM_ANALYZE'",
     )
-    assert rows == [("AUTO", "MOCK_EXAM", "AUTO_FLAGGED", ["harassment"], True)]
-    # 이 테스트에는 운영자가 없으므로 알림 0건 (운영자 지정 전에는 로그 경고로만 남음)
-    admin_notes = await _sql(
-        app, "SELECT count(*) FROM notifications WHERE type = 'AI_SAFETY_REPORT'"
-    )
-    assert admin_notes[0][0] == 0
+    assert job == [("FAILED", "AI_CONTENT_FLAGGED")]
+    assert (await _sql(app, "SELECT count(*) FROM ai_safety_reports"))[0][0] == 0
+    notes = await _sql(app, "SELECT count(*) FROM notifications WHERE type = 'AI_SAFETY_REPORT'")
+    assert notes[0][0] == 0
 
 
-async def test_student_report_and_admin_review(  # type: ignore[no-untyped-def]
+async def test_ai_report_and_admin_review_endpoints_are_removed(  # type: ignore[no-untyped-def]
     client, actors
 ) -> None:
+    """v1.6.3 AI 전용 신고·운영자 검토 기능은 운영 범위에서 제외 → API 없음 (404)."""
     import uuid as _uuid
 
     student = await actors.signup()
-    other = await actors.signup()
-    admin = await actors.admin()
-    url = "/api/v1/ai-safety-reports"
     body = {"target_type": "MOCK_EXAM", "target_id": str(_uuid.uuid4()), "reason": "WRONG"}
-    r = await client.post(url, json=body | {"note": "작품과 맞지 않아요"}, headers=student.headers)
-    assert r.status_code == 201, r.text
-    assert r.json()["status"] == "OPEN" and r.json()["source"] == "USER"
-    bad = await client.post(url, json=body | {"target_type": "JOB"}, headers=student.headers)
-    assert bad.status_code == 422
-    bad = await client.post(url, json=body | {"reason": "AUTO_FLAGGED"}, headers=student.headers)
-    assert bad.status_code == 422
-    # 학생은 운영자 목록을 볼 수 없다
     assert (
-        await client.get("/api/v1/admin/ai-safety-reports", headers=other.headers)
-    ).status_code == 403
-    listed = (await client.get("/api/v1/admin/ai-safety-reports", headers=admin.headers)).json()
-    assert listed["total"] == 1 and listed["items"][0]["note"] == "작품과 맞지 않아요"
-    rid = listed["items"][0]["id"]
-    # v1.6.2 접수 → 검토 중 → 처리 완료, 상세 조회, 학생은 상세·상태 변경 불가
-    adm = "/api/v1/admin/ai-safety-reports"
-    assert (await client.get(f"{adm}/{rid}", headers=student.headers)).status_code == 403
-    assert (
-        await client.patch(f"{adm}/{rid}", json={"status": "RESOLVED"}, headers=student.headers)
-    ).status_code == 403
-    review = await client.patch(f"{adm}/{rid}", json={"status": "IN_REVIEW"}, headers=admin.headers)
-    assert review.status_code == 200 and review.json()["status"] == "IN_REVIEW"
-    assert review.json()["resolved_at"] is None
-    in_review = (await client.get(f"{adm}?status=IN_REVIEW", headers=admin.headers)).json()
-    assert in_review["total"] == 1
-    detail = (await client.get(f"{adm}/{rid}", headers=admin.headers)).json()
-    assert detail["note"] == "작품과 맞지 않아요" and detail["source"] == "USER"
-    # 운영자 알림 (신고 내용 없이)
-    notes = (await client.get("/api/v1/notifications", headers=admin.headers)).json()
-    items = notes["items"] if isinstance(notes, dict) else notes
-    assert any(n["type"] == "AI_SAFETY_REPORT" for n in items)
-    assert not any(
-        n["type"] == "AI_SAFETY_REPORT"
-        for n in (await client.get("/api/v1/notifications", headers=other.headers)).json()["items"]
-    )
-    done = await client.post(
-        f"/api/v1/admin/ai-safety-reports/{rid}/resolve",
-        json={"resolution_note": "확인함"},
-        headers=admin.headers,
-    )
-    assert done.status_code == 200 and done.json()["status"] == "RESOLVED"
-    # 하루 신고 한도
-    for _ in range(9):
-        assert (await client.post(url, json=body, headers=student.headers)).status_code == 201
-    assert (await client.post(url, json=body, headers=student.headers)).status_code == 429
+        await client.post("/api/v1/ai-safety-reports", json=body, headers=student.headers)
+    ).status_code == 404
+    for path in (
+        "/api/v1/admin/ai-safety-reports",
+        f"/api/v1/admin/ai-safety-reports/{_uuid.uuid4()}",
+    ):
+        assert (await client.get(path, headers=student.headers)).status_code == 404
 
 
 async def test_worker_processes_mock_exam_jobs_in_parallel(  # type: ignore[no-untyped-def]

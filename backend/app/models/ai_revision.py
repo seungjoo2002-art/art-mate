@@ -40,7 +40,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, deferred, mapped_column
 
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin, enum_column
-from app.models.enums import AiRevisionStatus
+from app.models.enums import AiRevisionStatus, CostBasis
 
 
 class ArtworkAiRevision(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -160,6 +160,12 @@ class ArtworkAiRevision(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     output_tokens: Mapped[int] = mapped_column(Integer, server_default=text("0"), default=0)
     estimated_cost_usd: Mapped[Decimal] = mapped_column(
         Numeric(10, 5), server_default=text("0"), default=Decimal("0")
+    )
+    # v1.6.3 비용 근거 (결과 제공 여부는 status로 따로 본다: SUCCEEDED·STORING만 제공)
+    cost_basis: Mapped[CostBasis] = mapped_column(
+        enum_column(CostBasis, "cost_basis"),
+        server_default=text("'NONE'"),
+        default=CostBasis.NONE,
     )
 
     # 안전한 오류 코드·짧은 문장만 (키·URL·이미지·개선사항 내용 금지)

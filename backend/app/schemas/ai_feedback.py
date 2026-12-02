@@ -48,9 +48,15 @@ class AiConsentCreate(InputModel):
     birth_year_month: str | None = Field(
         default=None,
         pattern=r"^(19|20)\d{2}-(0[1-9]|1[0-2])$",
-        description="(v0.9.6 필수) 생년월 YYYY-MM. 연령 구간 계산에만 쓰고 저장하지 않는다. "
-        "만 18세 미만이면 보호자 확인 링크가 발급되고, 보호자가 확인해야 동의가 유효해진다",
+        description="(필수) 생년월 YYYY-MM. v1.6.3: 처음 AI 동의 때 계정에 저장되고 이후 바꿀 수 "
+        "없다 (다르면 409 AI_AGE_LOCKED). 만 19세 미만은 미성년자 정책을 따른다",
         examples=["2009-03"],
+    )
+    minor_attested: bool = Field(
+        default=False,
+        description="(v1.6.3, 만 14~18세 필수) '부모 또는 법정대리인에게 AI 기능 이용 동의를 "
+        "받았다'와 'AI 이용·개인정보 처리 안내를 확인했다'에 모두 체크함. "
+        "학생 본인의 확인 기록이며 보호자 동의 확인·본인인증이 아니다",
     )
     granted_by: ConsentGrantor | None = Field(
         default=None,
@@ -67,10 +73,13 @@ class AiConsentRead(BaseModel):
     granted_at: dt.datetime
     revoked_at: dt.datetime | None
     age_band: AiAgeBand | None = Field(
-        description="UNDER_14 / TEEN(만 14~17세) / ADULT (이전 동의는 null)"
+        description="UNDER_14 / TEEN(만 14~18세, v1.6.3) / ADULT (이전 동의는 null)"
     )
     guardian_relationship: GuardianRelationship | None
     guardian_confirmed_at: dt.datetime | None = Field(description="보호자가 확인한 시각")
+    minor_attested_at: dt.datetime | None = Field(
+        default=None, description="미성년자 본인의 '보호자 동의를 받았다' 체크 시각 (v1.6.3)"
+    )
 
 
 class AiConsentStatus(BaseModel):
@@ -94,6 +103,10 @@ class AiConsentStatus(BaseModel):
         "미만(법정대리인 확인·데이터 무보관 승인 전) / GUARDIAN_PENDING 보호자 확인 대기",
     )
     consent: AiConsentRead | None
+    birth_year_month: str | None = Field(
+        default=None,
+        description="(v1.6.3) 계정에 저장된 AI 이용 연령 확인용 생년월 (본인만 조회, 바꿀 수 없음)",
+    )
     guardian_token: str | None = Field(
         default=None,
         description="보호자 확인 링크용 토큰 — 동의·링크 재발급 응답에서 한 번만 내려준다. "

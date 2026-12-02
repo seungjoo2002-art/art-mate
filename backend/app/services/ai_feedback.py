@@ -62,6 +62,7 @@ from app.models.artwork import Artwork, ArtworkStageDef
 from app.models.enums import (
     ACTIVE_JOB_STATUSES,
     CURRENT_FEEDBACK_STATUSES,
+    AiAgeBand,
     AiConsentPurpose,
     AiJobStatus,
     AiJobType,
@@ -262,10 +263,12 @@ class AiFeedbackService:
                     age_band=consent.age_band,
                     guardian_relationship=consent.guardian_relationship,
                     guardian_confirmed_at=consent.guardian_confirmed_at,
+                    minor_attested_at=consent.minor_attested_at,
                 )
                 if consent
                 else None
             ),
+            birth_year_month=user.ai_birth_year_month,
             guardian_token=guardian_token,
             guardian_token_expires_at=(
                 consent.guardian_token_expires_at if consent and guardian_token else None
@@ -290,12 +293,28 @@ class AiFeedbackService:
                 "Birth year and month are required to check the age for AI processing",
                 code=ErrorCode.AI_AGE_REQUIRED,
             )
+        # v1.6.3 연령 고정: 처음 동의 때 저장한 생년월과 다르면 거절 (연령을 바꿔 제한 우회 방지)
+        locked = user.ai_birth_year_month
+        if locked is not None and locked != data.birth_year_month:
+            raise ConflictError(
+                "The birth year and month for AI use cannot be changed",
+                code=ErrorCode.AI_AGE_LOCKED,
+            )
         try:
             band = consent_policy.age_band(data.birth_year_month, clock.local_today())
         except ValueError:
             raise UnprocessableError(
                 "Invalid birth year and month", code=ErrorCode.AI_AGE_REQUIRED
             ) from None
+        # v1.6.3 미성년자(만 14~18세): 안내 확인 + '보호자 동의를 받았다' 본인 체크 필수
+        # (학생 본인의 확인 기록일 뿐, 보호자 동의 확인·본인인증으로 처리하지 않는다)
+        if band == AiAgeBand.TEEN and not data.minor_attested:
+            raise UnprocessableError(
+                "Minors must confirm guardian consent and the AI processing notice",
+                code=ErrorCode.AI_MINOR_ATTESTATION_REQUIRED,
+            )
+        if locked is None:
+            user.ai_birth_year_month = data.birth_year_month
         current = await self._active_ai_consent(user.id, purpose)
         if (
             current is not None
@@ -304,6 +323,7 @@ class AiFeedbackService:
             and consent_policy.evaluate(current, self.settings, purpose).reason
             != consent_policy.GUARDIAN_PENDING
         ):
+            await self.session.commit()  # 처음 저장한 생년월 (있으면)
             return await self.ai_consent_status(user, purpose)
         now = clock.utc_now()
         if current is not None:
@@ -321,6 +341,7 @@ class AiFeedbackService:
             revoked_at=None,
             age_band=band,
             guardian_confirmed_at=None,
+            minor_attested_at=now if band == AiAgeBand.TEEN else None,
         )
         # 보호자 링크는 보호자 확인만 남은 경우에만 (연령대가 닫혀 있으면 발급 안 함)
         token: str | None = None

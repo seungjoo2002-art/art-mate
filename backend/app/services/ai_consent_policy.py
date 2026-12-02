@@ -73,10 +73,15 @@ def parse_birth_year_month(value: str) -> tuple[int, int]:
     return year, month
 
 
+# v1.6.3 민법상 성년 (만 19세). 그 전까지 외부 AI는 미성년자 정책을 따른다
+ADULT_AGE = 19
+
+
 def age_band(birth_year_month: str, today: date) -> AiAgeBand:
     """생년월 → 연령 구간. 생일을 그 달 마지막 날로 보아 나이를 적게(보수적으로) 계산한다.
 
-    생년월은 이 계산에만 쓰고 저장하지 않는다. 미래 날짜는 ValueError.
+    v1.6.3: 민법 제4조(만 19세 성년)에 맞춰 만 14~18세를 TEEN(미성년자)으로 본다.
+    미래 날짜는 ValueError.
     """
     year, month = parse_birth_year_month(birth_year_month)
     birthday = date(year, month, calendar.monthrange(year, month)[1])
@@ -85,7 +90,7 @@ def age_band(birth_year_month: str, today: date) -> AiAgeBand:
     age = today.year - birthday.year - ((today.month, today.day) < (birthday.month, birthday.day))
     if age < 14:
         return AiAgeBand.UNDER_14
-    if age < 18:
+    if age < ADULT_AGE:
         return AiAgeBand.TEEN
     return AiAgeBand.ADULT
 

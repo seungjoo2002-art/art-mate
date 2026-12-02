@@ -161,7 +161,7 @@ with sync_playwright() as p:
         assert r.status_code in (200, 201, 409), r.text
         httpx.patch(f"{API}/users/me", headers=h(user), json={"practical_type": "DRAWING"})
     httpx.post(f"{API}/ai-processing-consents", headers=h("student"),
-               json={"policy_version": "2026-12-ai-v2", "agreed": True, "birth_year_month": "2000-01"})
+               json={"policy_version": "2026-12-ai-v3", "agreed": True, "birth_year_month": "2000-01"})
     art = httpx.post(f"{API}/artworks", headers=h("student"), json={
         "title": "[E2E] 정물 소묘", "practical_type": "DRAWING", "topic": "유리병과 사과"}).json()
     sketch, color, final = art["stage_plan"]

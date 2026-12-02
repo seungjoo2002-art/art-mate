@@ -24,7 +24,7 @@ from tests.fake_ai import FakeFetcher, FakeLlm, FakeStt, ai_json
 from tests.fake_storage import FakeStorage
 
 API = "/api/v1"
-AI_VERSION = "2026-12-ai-v2"
+AI_VERSION = "2026-12-ai-v3"
 
 NOTE_TEXT = (
     "구도는 화면 중앙에 안정적으로 잘 잡았다. 오른쪽 컵의 명암이 너무 약해서 형태가 떠 보인다. "

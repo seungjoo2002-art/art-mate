@@ -122,7 +122,7 @@ class _ExamRow:
 
 
 def _brief(u: University) -> UniversityBrief:
-    return UniversityBrief(id=u.id, name=u.name, campus=u.campus, logo_url=u.logo_url)
+    return UniversityBrief(id=u.id, slug=u.slug, name=u.name, campus=u.campus, logo_url=u.logo_url)
 
 
 def _trend(t: TrendSummary | None) -> TrendText | None:
