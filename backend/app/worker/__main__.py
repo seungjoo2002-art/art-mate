@@ -111,6 +111,21 @@ def build_mock_exam_vision(settings: Settings):  # type: ignore[no-untyped-def]
     return build_vision(settings)
 
 
+def with_moderation(settings: Settings, llm, vision):  # type: ignore[no-untyped-def]
+    """v1.6.1 OpenAI Under-18 guidance: 모든 AI 글 출력·입력 이미지를 Moderation으로 검사.
+    키가 없으면(외부 AI 없음) 그대로 둔다."""
+    from app.integrations.ai.safety import ModeratedLlm, ModeratedVision, Moderator
+
+    key = settings.openai_api_key
+    if key is None or not key.get_secret_value():
+        return llm, vision
+    moderator = Moderator(settings)
+    return (
+        ModeratedLlm(llm, moderator) if llm is not None else None,
+        ModeratedVision(vision, moderator) if vision is not None else None,
+    )
+
+
 async def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
     settings = get_settings()
@@ -134,6 +149,7 @@ async def main(argv: list[str] | None = None) -> None:
     llm = build_llm(settings)
     image_editor = build_image_editor(settings)
     mock_vision = build_mock_exam_vision(settings)
+    llm, mock_vision = with_moderation(settings, llm, mock_vision)
     job_types = (
         supported_job_types(
             settings,

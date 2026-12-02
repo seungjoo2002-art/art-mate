@@ -989,3 +989,82 @@ async def test_v16_monthly_spend_is_per_provider(  # type: ignore[no-untyped-def
         )
     # 지난달 OpenAI 0.25는 빠지고, Gemini 3.5는 OpenAI 합계에 섞이지 않는다
     assert after == before and gemini >= Decimal("3.5")
+
+
+# ============================================================================ v1.6.1 안전장치
+
+
+def _moderated(vision, flag_when):  # type: ignore[no-untyped-def]
+    """글 입력에 flag_when 문자열이 있으면 harassment로 표시하는 가짜 Moderation."""
+    import httpx
+
+    from app.integrations.ai.safety import ModeratedVision, Moderator
+    from tests.conftest import make_settings
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        texts = " ".join(p.get("text", "") for p in body["input"] if p["type"] == "text")
+        hit = flag_when in texts
+        return httpx.Response(
+            200, json={"results": [{"flagged": hit, "categories": {"harassment": hit}}]}
+        )
+
+    return ModeratedVision(
+        vision, Moderator(make_settings(openai_api_key="k"), transport=httpx.MockTransport(handler))
+    )
+
+
+async def test_flagged_feedback_is_hidden_and_auto_reported(  # type: ignore[no-untyped-def]
+    app, client, actors, storage, analyzed
+) -> None:
+    student, attempt, _ = await _submitted(app, client, actors, storage)
+    base = f"{API}/attempts/{attempt['id']}"
+    assert (await client.post(f"{base}/analysis", headers=student.headers)).status_code == 200
+    runner = _runner(app, storage, _moderated(FakeVision(), "suggestions"))
+    assert await runner.run_once() is True
+
+    detail = (await client.get(base, headers=student.headers)).json()
+    assert detail["comparison"]["status"] == "FAILED"
+    assert detail["comparison"]["reason"] == "AI_CONTENT_FLAGGED"
+    assert detail.get("feedback") is None  # 걸린 글은 보여 주지 않음
+    rows = await _sql(
+        app,
+        "SELECT source, target_type, reason, categories, job_id IS NOT NULL FROM ai_safety_reports",
+    )
+    assert rows == [("AUTO", "MOCK_EXAM", "AUTO_FLAGGED", ["harassment"], True)]
+
+
+async def test_student_report_and_admin_review(  # type: ignore[no-untyped-def]
+    client, actors
+) -> None:
+    import uuid as _uuid
+
+    student = await actors.signup()
+    other = await actors.signup()
+    admin = await actors.admin()
+    url = "/api/v1/ai-safety-reports"
+    body = {"target_type": "MOCK_EXAM", "target_id": str(_uuid.uuid4()), "reason": "WRONG"}
+    r = await client.post(url, json=body | {"note": "작품과 맞지 않아요"}, headers=student.headers)
+    assert r.status_code == 201, r.text
+    assert r.json()["status"] == "OPEN" and r.json()["source"] == "USER"
+    bad = await client.post(url, json=body | {"target_type": "JOB"}, headers=student.headers)
+    assert bad.status_code == 422
+    bad = await client.post(url, json=body | {"reason": "AUTO_FLAGGED"}, headers=student.headers)
+    assert bad.status_code == 422
+    # 학생은 운영자 목록을 볼 수 없다
+    assert (
+        await client.get("/api/v1/admin/ai-safety-reports", headers=other.headers)
+    ).status_code == 403
+    listed = (await client.get("/api/v1/admin/ai-safety-reports", headers=admin.headers)).json()
+    assert listed["total"] == 1 and listed["items"][0]["note"] == "작품과 맞지 않아요"
+    rid = listed["items"][0]["id"]
+    done = await client.post(
+        f"/api/v1/admin/ai-safety-reports/{rid}/resolve",
+        json={"resolution_note": "확인함"},
+        headers=admin.headers,
+    )
+    assert done.status_code == 200 and done.json()["status"] == "RESOLVED"
+    # 하루 신고 한도
+    for _ in range(9):
+        assert (await client.post(url, json=body, headers=student.headers)).status_code == 201
+    assert (await client.post(url, json=body, headers=student.headers)).status_code == 429

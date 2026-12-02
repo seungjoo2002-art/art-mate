@@ -24,9 +24,10 @@ def test_lineage_is_linear() -> None:
     assert "0015 -> 0016" in history
     assert "0016 -> 0017" in history
     assert "0017 -> 0018" in history
-    assert "0019 -> 0020 (head)" in history
+    assert "0019 -> 0020" in history
+    assert "0020 -> 0021 (head)" in history
     heads = _alembic("heads")
-    assert heads.count("(head)") == 1 and "0020" in heads
+    assert heads.count("(head)") == 1 and "0021" in heads
 
 
 async def _consents(conn: asyncpg.Connection, user: uuid.UUID) -> list[asyncpg.Record]:

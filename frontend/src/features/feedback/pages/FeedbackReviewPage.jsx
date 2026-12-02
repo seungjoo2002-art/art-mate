@@ -15,6 +15,7 @@ import { ORIGIN_LABELS } from '../feedbackKinds'
 import { displayTags, repeatedWeaknesses } from '../reviewSections'
 import { useEvidencePlayer } from '../useEvidencePlayer'
 import styles from './FeedbackReviewPage.module.css'
+import { ReportAiButton } from '../../aiSafety/ReportAiButton'
 
 const STATUS_LABELS = {
   DRAFT: '확인 필요',
@@ -192,6 +193,9 @@ export default function FeedbackReviewPage() {
                 <p className={styles.summary}>{feedback.summary}</p>
               ) : (
                 <p className={styles.empty}>언급되지 않음</p>
+              )}
+              {feedback.recording_id && feedback.summary && (
+                <ReportAiButton targetType="FEEDBACK_SUMMARY" targetId={feedback.id} />
               )}
               {tags.length > 0 && (
                 <>

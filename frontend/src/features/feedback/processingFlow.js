@@ -1,3 +1,4 @@
+import { SAFETY_MESSAGES } from '../aiSafety/messages'
 // 녹음 → 글로 변환 → (선택) AI 정리 진행 화면의 상태 (순수 함수)
 //
 // 서버 작업 구조는 그대로다: 전사(TRANSCRIBE, faster-whisper)·요약(SUMMARIZE) 작업을 큐에 넣고 Worker가 처리.
@@ -27,6 +28,7 @@ const FAILURE_MESSAGES = {
   AI_NOT_CONFIGURED: 'AI 정리 기능이 아직 설정되지 않았어요.',
   RECORDING_CONSENT_REVOKED: '녹음 동의가 철회되어 취소됐어요.',
   AI_CONSENT_REVOKED: 'AI 정리 동의가 철회되어 취소됐어요.',
+  ...SAFETY_MESSAGES,
 }
 
 const failureMessage = (job, fallback) => FAILURE_MESSAGES[job?.error_code] ?? fallback

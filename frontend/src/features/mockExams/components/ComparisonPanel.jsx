@@ -6,6 +6,7 @@ import { toErrorMessage } from '../../../utils/errorMessages'
 import { requestAnalysis } from '../api'
 import { analysisView } from '../view'
 import styles from '../MockExam.module.css'
+import { ReportAiButton } from '../../aiSafety/ReportAiButton'
 
 const POLL_MS = 4000
 
@@ -66,6 +67,7 @@ export default function ComparisonPanel({ attempt, onChanged }) {
           <p className={styles.sourceNote}>
             AI 분석은 틀릴 수 있어요. 합격작과 다르다고 잘못된 표현은 아니니 참고용으로 봐 주세요.
           </p>
+          <ReportAiButton targetType="MOCK_EXAM" targetId={attempt.id} />
         </>
       ) : view.tone === 'progress' ? (
         <p className={styles.progress} role="status">

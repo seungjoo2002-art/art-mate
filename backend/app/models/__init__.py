@@ -24,6 +24,7 @@ from app.models.ai_feedback import (
     FeedbackTranscript,
 )
 from app.models.ai_revision import ArtworkAiRevision
+from app.models.ai_safety import AiSafetyReport
 from app.models.artwork import (
     Artwork,
     ArtworkExamStage,
@@ -95,6 +96,7 @@ __all__ = [
     "AcceptedWorkMetrics",
     "AiProcessingConsent",
     "AiProcessingJob",
+    "AiSafetyReport",
     "ArtFeatureTaxonomy",
     "Artwork",
     "ArtworkAiRevision",

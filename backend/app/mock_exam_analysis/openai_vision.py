@@ -58,7 +58,7 @@ class OpenAiVisionClient:
             for img in images
         ]
         content.append({"type": "input_text", "text": prompt})
-        return {
+        body: dict[str, Any] = {
             "model": model,
             "instructions": system,
             "input": [{"role": "user", "content": content}],
@@ -74,6 +74,12 @@ class OpenAiVisionClient:
             "max_output_tokens": self._max_output,
             "store": False,
         }
+        # v1.6.1 남용 감지용 사용자 식별자 (ID 해시, Worker가 작업마다 설정)
+        from app.integrations.ai.safety import current_safety_identifier
+
+        if sid := current_safety_identifier():
+            body["safety_identifier"] = sid
+        return body
 
     async def generate(
         self,

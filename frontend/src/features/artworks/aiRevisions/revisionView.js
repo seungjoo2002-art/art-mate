@@ -1,3 +1,4 @@
+import { SAFETY_MESSAGES } from '../../aiSafety/messages'
 // v1.3 AI 수정본 화면 계산 (React 없이 테스트할 수 있게 분리)
 
 export const IN_PROGRESS = ['QUEUED', 'RUNNING', 'STORING']
@@ -36,6 +37,7 @@ export function statusText(revision) {
 }
 
 const ERRORS = {
+  ...SAFETY_MESSAGES,
   IMAGE_RESULT_UNKNOWN:
     'AI 응답을 받지 못했어요. 같은 요청이 두 번 처리되지 않도록 자동으로 다시 만들지 않았어요.',
   IMAGE_BLOCKED: 'AI 서비스 정책 때문에 이 사진은 수정 예시를 만들 수 없었어요.',
