@@ -114,6 +114,11 @@ def visit(page: Page, path: str, area: str, viewport: str, out: Path | None) -> 
     page.on("response", on_response)
     try:
         page.goto(FRONT + path, wait_until="networkidle", timeout=60000)
+        # 앱 첫 로딩 영상(부팅 스플래시)이 끝나 본문이 그려질 때까지
+        try:
+            page.wait_for_function("document.body.innerText.trim().length > 20", timeout=20000)
+        except Exception:
+            pass
         page.wait_for_timeout(1200)
         final = page.url.replace(FRONT, "")
         hscroll = page.evaluate("document.documentElement.scrollWidth > window.innerWidth + 1")
@@ -172,7 +177,8 @@ def student_write_flow(pw, api: APIRequestContext, page: Page, args, out: Path |
     artwork = res.json()
     aid = artwork["id"]
     try:
-        stages = artwork.get("stages") or []
+        # v0.9.7부터 단계는 stage_plan([{id, name}])
+        stages = artwork.get("stage_plan") or []
         stage_id = stages[0]["id"] if stages else None
         png = make_png()
         res = api.post(
@@ -217,7 +223,8 @@ def student_write_flow(pw, api: APIRequestContext, page: Page, args, out: Path |
         )
         check_get(api, area, f"/artworks/{aid}/feedback-notes")
         visit(page, f"/artworks/{aid}", area, "desktop", out)
-        has_note = page.get_by_text("유리컵 하이라이트", exact=False).count() > 0
+        # v1.2부터 상세 화면은 단계별 '피드백 보기 (N개)'로 묶어 보여 준다
+        has_note = page.get_by_text("피드백 보기 (1개)", exact=False).count() > 0
         record(area, "상세 화면에 첨삭 표시", has_note, kind="browser")
         if args.stt:
             stt_flow(api, aid, stage_id, args)
