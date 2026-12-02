@@ -6,8 +6,9 @@ POST /__e2e/drain runs the job queue once (like the GitHub Actions worker).
 POST /__e2e/storage/put stores a browser upload (relayed by Playwright) in the in-memory Storage.
 GET /__e2e/storage/get serves an in-memory object (Playwright fulfils fake Signed URLs with it).
 v1.3: AI 수정본 — 가짜 이미지 편집기(원본을 받아 눈에 띄게 바꾼 이미지, 실제 OpenAI 호출 없음).
-v1.5: 실기 모의고사 합격작 비교 — 기본은 FakeVision(호출 없음). E2E_REAL_GEMINI=1 이고 환경 변수
-GEMINI_API_KEY가 있으면 실제 Gemini로 학생 분석을 돌린다 (모델: MOCK_EXAM_*_MODEL 환경 변수).
+v1.5: 실기 모의고사 합격작 비교 — 기본은 FakeVision(호출 없음). v1.6: E2E_REAL_AI=1 이고 환경 변수
+OPENAI_API_KEY가 있으면 실제 OpenAI로 학생 분석을 돌린다 (모델: MOCK_EXAM_*_MODEL 환경 변수, 비용 발생).
+운영과 같은 공급자만 쓴다 (Gemini는 18세 미만 이용 서비스 금지 약관으로 운영 미사용).
 """
 
 import io
@@ -19,7 +20,7 @@ import time
 import uuid
 
 BACKEND = sys.argv[1]
-REAL_GEMINI = os.environ.get("E2E_REAL_GEMINI") == "1" and bool(os.environ.get("GEMINI_API_KEY"))
+REAL_AI = os.environ.get("E2E_REAL_AI") == "1" and bool(os.environ.get("OPENAI_API_KEY"))
 OUT = sys.argv[2]
 DB = sys.argv[3]
 sys.path.insert(0, BACKEND)
@@ -131,7 +132,8 @@ app = create_app(
         log_level="WARNING",
         # v1.5 실기 모의고사 합격작 비교 분석
         mock_exam_analysis_enabled=True,
-        gemini_api_key=os.environ.get("GEMINI_API_KEY") if REAL_GEMINI else "e2e-fake-key",
+        mock_exam_provider="openai",
+        openai_api_key=os.environ.get("OPENAI_API_KEY") if REAL_AI else "e2e-fake-key",
         **{
             f"mock_exam_{role}_model": os.environ[f"MOCK_EXAM_{role.upper()}_MODEL"]
             for role in ("accepted", "student", "feedback", "trend")
@@ -146,10 +148,10 @@ app.state.shared_storage = FakeStorage(bucket="shared-artworks")
 app.state.revision_storage = FakeStorage(bucket="ai-revisions")
 llm = GroundedLlm()
 editor = FakeEditor()
-if REAL_GEMINI:
-    from app.mock_exam_analysis.gemini_vision import GeminiVisionClient  # noqa: E402
+if REAL_AI:
+    from app.mock_exam_analysis.openai_vision import build_vision  # noqa: E402
 
-    mock_vision = GeminiVisionClient(app.state.settings)
+    mock_vision = build_vision(app.state.settings)
 else:
     from tests.fake_ai import FakeVision  # noqa: E402
 

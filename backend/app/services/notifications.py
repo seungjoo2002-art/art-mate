@@ -74,6 +74,7 @@ def read(n: Notification) -> NotificationRead:
         report_id=n.report_id,
         recommendation_id=n.recommendation_id,
         ai_revision_id=n.ai_revision_id,
+        mock_exam_attempt_id=n.mock_exam_attempt_id,
         is_read=n.read_at is not None,
         read_at=n.read_at,
         created_at=n.created_at,
@@ -123,6 +124,7 @@ class NotificationService:
         report_id: uuid.UUID | None = None,
         recommendation_id: uuid.UUID | None = None,
         ai_revision_id: uuid.UUID | None = None,
+        mock_exam_attempt_id: uuid.UUID | None = None,
     ) -> bool:
         """알림 1건 (같은 dedupe_key면 만들지 않음). 호출자가 commit 한다."""
         field = PREF_FIELD.get(type_)
@@ -140,6 +142,7 @@ class NotificationService:
                     report_id=report_id,
                     recommendation_id=recommendation_id,
                     ai_revision_id=ai_revision_id,
+                    mock_exam_attempt_id=mock_exam_attempt_id,
                     dedupe_key=dedupe_key[:150],
                 )
                 .on_conflict_do_nothing(index_elements=["user_id", "dedupe_key"])
@@ -166,6 +169,16 @@ class NotificationService:
             body="강사 피드백을 반영한 수정 예시를 원본과 비교해 보세요.",
             dedupe_key=f"ai-revision:{revision_id}",
             ai_revision_id=revision_id,
+        )
+
+    async def mock_exam_analysis_ready(self, user_id: uuid.UUID, attempt_id: uuid.UUID) -> None:
+        await self.notify(
+            user_id,
+            NotificationType.MOCK_EXAM_READY,
+            title="합격작 비교 분석이 끝났어요",
+            body="실기 모의고사 완성작을 합격작과 비교한 피드백을 확인해 보세요.",
+            dedupe_key=f"mock-exam-analysis:{attempt_id}",
+            mock_exam_attempt_id=attempt_id,
         )
 
     async def tasks_recommended(

@@ -1394,7 +1394,8 @@ class JobRunner:
     # ------------------------------------------------------------------ MOCK_EXAM_ANALYZE (v1.5)
 
     async def _mock_exam_analyze(self, job_id: uuid.UUID) -> None:
-        """학생 최종 완성작 → 전처리·OpenCV → Gemini 특징 → 같은 실기고사 합격작과 비교 → 글 피드백.
+        """학생 최종 완성작 → 전처리·OpenCV → 공급자(v1.6 기본 OpenAI) 특징
+        → 같은 실기고사 합격작과 비교 → 글 피드백.
 
         보내기 직전에 동의(MOCK_EXAM_COMPARISON)·기능 상태·사진 일치를 다시 확인한다.
         """
@@ -1434,6 +1435,7 @@ class JobRunner:
             job = await session.get(AiProcessingJob, job_id, with_for_update=True)
             assert job is not None
             self._finish(job, AiJobStatus.SUCCEEDED, clock.utc_now(), None, None)
+            await NotificationService(session).mock_exam_analysis_ready(job.owner_id, attempt_id)
             await session.commit()
 
     async def _fetch_image(self, url: str | None, *, what: str) -> bytes:

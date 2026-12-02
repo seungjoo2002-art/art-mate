@@ -48,9 +48,11 @@ def provider_for(settings: Settings, purpose: AiConsentPurpose | None = None) ->
     18세 미만이 이용할 가능성이 높은 서비스를 금지 → 이미지 수정에 쓰지 않음)."""
     if purpose == AiConsentPurpose.VISUAL_CRITIQUE:
         return AiProvider.OPENAI
-    # v1.5 실기 모의고사 합격작 비교: 합격작 분석과 같은 기준을 쓰려고 Gemini만 쓴다
+    # v1.6 실기 모의고사 합격작 비교: 합격작 분석과 같은 공급자 (운영 기본 OpenAI)
     if purpose == AiConsentPurpose.MOCK_EXAM_COMPARISON:
-        return AiProvider.GOOGLE_GEMINI
+        if settings.mock_exam_provider == "gemini":
+            return AiProvider.GOOGLE_GEMINI
+        return AiProvider.OPENAI
     return AiProvider.OPENAI if settings.ai_provider == "openai" else AiProvider.GOOGLE_GEMINI
 
 
@@ -98,7 +100,11 @@ def needs_guardian(
     """
     if band == AiAgeBand.UNDER_14:
         return True
-    if band == AiAgeBand.TEEN and purpose == AiConsentPurpose.VISUAL_CRITIQUE:
+    # 작품 이미지를 OpenAI로 보내는 기능(AI 수정본·합격작 비교): 만 14~17세도 보호자 확인
+    if band == AiAgeBand.TEEN and purpose in (
+        AiConsentPurpose.VISUAL_CRITIQUE,
+        AiConsentPurpose.MOCK_EXAM_COMPARISON,
+    ):
         return True
     return band == AiAgeBand.TEEN and settings.ai_teen_guardian_required
 
@@ -124,6 +130,7 @@ def evaluate(
     # v1.5 Gemini 약관: 만 18세 미만은 운영자가 법률 검토 후 허용하기 전까지 보내지 않는다
     if (
         purpose == AiConsentPurpose.MOCK_EXAM_COMPARISON
+        and settings.mock_exam_provider == "gemini"
         and band != AiAgeBand.ADULT
         and not settings.mock_exam_gemini_minors_allowed
     ):

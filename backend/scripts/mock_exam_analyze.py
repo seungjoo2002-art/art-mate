@@ -35,6 +35,7 @@ from app.core.config import get_settings
 from app.db.session import create_database
 from app.mock_exam_analysis import aggregate, imaging, metrics, prompts
 from app.mock_exam_analysis.gemini_vision import GeminiVisionClient, estimate_cost
+from app.mock_exam_analysis.openai_vision import build_vision
 from app.mock_exam_analysis.store import PrivateStore
 from app.mock_exam_analysis.taxonomy import BY_KEY, FEATURES
 from app.models.enums import AnalysisRunStatus, MockExamAiPurpose
@@ -580,7 +581,8 @@ async def main() -> int:
         sys.stdout.reconfigure(encoding="utf-8")
 
     settings = get_settings()
-    if settings.mock_exam_gemini_tier == "free":
+    print(f"분석 공급자: {settings.mock_exam_provider}")
+    if settings.mock_exam_provider == "gemini" and settings.mock_exam_gemini_tier == "free":
         print(
             "Gemini 무료 등급: free_tier_allowed 합격작만 보내고, 할당량이 끝나면 멈춘다 (비용 기록 0)."
         )
@@ -591,7 +593,7 @@ async def main() -> int:
     if database is None:
         print("DATABASE_URL is not set", file=sys.stderr)
         return 2
-    vision = GeminiVisionClient(settings) if settings.gemini_configured else None
+    vision = build_vision(settings) if settings.mock_exam_provider_configured else None
     pipe = AcceptedWorkPipeline(
         database.session_factory, settings, PrivateStore(settings.mock_exam_private_dir), vision
     )

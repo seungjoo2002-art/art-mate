@@ -41,6 +41,7 @@ import ExamSelectPage from '../features/mockExams/pages/ExamSelectPage'
 import MockExamHomePage from '../features/mockExams/pages/MockExamHomePage'
 import UniversitySelectPage from '../features/mockExams/pages/UniversitySelectPage'
 import NotFoundPage from '../pages/NotFoundPage'
+import PolicyPage from '../features/policy/PolicyPage'
 import ExamProgressPage from '../pages/exam/ExamProgressPage'
 import ExamResultPage from '../pages/exam/ExamResultPage'
 import UiPreviewPage from '../pages/UiPreviewPage'
@@ -79,6 +80,8 @@ export const router = createBrowserRouter([
   { path: '/auth/callback', element: <AuthCallbackPage /> },
   // 보호자(법정대리인) AI 전송 동의 확인 — 로그인 없이 학생이 보낸 링크로 (v0.9.6)
   { path: '/guardian-consent', element: <GuardianConsentPage /> },
+  // v1.6 개인정보 처리방침·AI 처리 안내 (로그인 없이)
+  { path: '/policy', element: <PolicyPage /> },
   // 기기 음성 인식 성능 측정 (로그인 불필요, 서버로 아무것도 보내지 않음)
   { path: '/tools/stt-bench', element: <SttBenchPage /> },
   { path: '/onboarding', element: <OnboardingPage /> },

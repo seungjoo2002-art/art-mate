@@ -97,18 +97,18 @@ def supported_job_types(
         # v1.3 AI 수정본: 요약 제공자와 무관하게 OpenAI 이미지 수정 (IMAGE_EDIT_ENABLED + 키)
         types.add(AiJobType.IMAGE_REVISE)
     if has_mock_exam:
-        # v1.5 실기 모의고사 합격작 비교 (MOCK_EXAM_ANALYSIS_ENABLED + GEMINI_API_KEY)
+        # 실기 모의고사 합격작 비교 (MOCK_EXAM_ANALYSIS_ENABLED + 공급자 키, v1.6 기본 OpenAI)
         types.add(AiJobType.MOCK_EXAM_ANALYZE)
     return frozenset(types)
 
 
 def build_mock_exam_vision(settings: Settings):  # type: ignore[no-untyped-def]
-    """합격작 비교 분석이 켜져 있고 Gemini 키가 있으면 멀티모달 클라이언트."""
-    if not settings.mock_exam_analysis_active:
+    """합격작 비교 분석이 켜져 있고 공급자 키가 있으면 멀티모달 클라이언트."""
+    if not settings.mock_exam_analysis_active or not settings.mock_exam_provider_configured:
         return None
-    from app.mock_exam_analysis.gemini_vision import GeminiVisionClient
+    from app.mock_exam_analysis.openai_vision import build_vision
 
-    return GeminiVisionClient(settings)
+    return build_vision(settings)
 
 
 async def main(argv: list[str] | None = None) -> None:

@@ -120,3 +120,84 @@ def test_guardian_token_is_hashed_and_expires() -> None:
     token, digest, expires = policy.new_guardian_token(NOW)
     assert len(token) >= 40 and digest == policy.hash_token(token) and digest != token
     assert expires - NOW == dt.timedelta(days=policy.GUARDIAN_LINK_DAYS)
+
+
+# ------------------------------------------------------------------ v1.6 실기 모의고사 공급자·연령
+
+MOCK = AiConsentPurpose.MOCK_EXAM_COMPARISON
+
+
+def _mock_state(consent, **settings):  # type: ignore[no-untyped-def]
+    s = make_settings(**settings)
+    consent.policy_version = s.ai_mock_exam_consent_version
+    consent.purpose = MOCK
+    result = policy.evaluate(consent, s, MOCK)
+    return (result.is_valid, result.reason)
+
+
+def test_mock_exam_defaults_to_openai_and_teen_needs_guardian() -> None:
+    """OpenAI §3.3(c): 미성년자는 보호자 동의 조건 → 만 14~17세는 설정과 무관하게 보호자 확인."""
+    assert policy.provider_for(make_settings(), MOCK) == AiProvider.OPENAI
+    teen = _consent(age_band=AiAgeBand.TEEN)
+    assert _mock_state(teen, ai_teens_enabled=False) == (False, "TEEN_NOT_ENABLED")
+    assert _mock_state(teen, ai_teens_enabled=True, ai_teen_guardian_required=False) == (
+        False,
+        "GUARDIAN_PENDING",
+    )
+    confirmed = _consent(age_band=AiAgeBand.TEEN, guardian_confirmed_at=NOW)
+    assert _mock_state(confirmed, ai_teens_enabled=True) == (True, None)
+    # 만 14세 미만은 보호자 확인이 있어도 ZDR 승인 전까지 차단
+    child = _consent(age_band=AiAgeBand.UNDER_14, guardian_confirmed_at=NOW)
+    assert _mock_state(child, ai_teens_enabled=True, ai_under14_enabled=True) == (
+        False,
+        "UNDER_14_BLOCKED",
+    )
+
+
+def test_mock_exam_gemini_blocks_all_minors_even_with_guardian() -> None:
+    """Gemini API·Vertex AI 약관: 18세 미만 이용 서비스 금지 → 보호자 동의로 우회하지 않는다."""
+    s = {"mock_exam_provider": "gemini", "ai_teens_enabled": True}
+    assert policy.provider_for(make_settings(**s), MOCK) == AiProvider.GOOGLE_GEMINI
+    teen = _consent(
+        age_band=AiAgeBand.TEEN, provider=AiProvider.GOOGLE_GEMINI, guardian_confirmed_at=NOW
+    )
+    assert _mock_state(teen, **s) == (False, "PROVIDER_AGE_RESTRICTED")
+    adult = _consent(age_band=AiAgeBand.ADULT, provider=AiProvider.GOOGLE_GEMINI)
+    assert _mock_state(adult, **s) == (True, None)
+
+
+def test_mock_exam_gemini_never_active_when_deployed() -> None:
+    # 운영 설정 검증(필수 값)은 건너뛰고 환경만 운영으로 바꾼다
+    s = make_settings(
+        mock_exam_provider="gemini",
+        mock_exam_analysis_enabled=True,
+        ai_provider_terms_confirmed=True,
+        gemini_api_key="k",
+    ).model_copy(update={"app_env": "production"})
+    assert s.mock_exam_analysis_active is False
+    from app.mock_exam_analysis.openai_vision import build_vision
+
+    with pytest.raises(ValueError):
+        build_vision(s)
+
+
+def test_summary_and_growth_never_use_gemini_when_deployed() -> None:
+    """v1.6: 배포 환경에서 AI_PROVIDER=gemini로 잘못 설정해도 요약·성장 AI는 꺼진다."""
+    base = {
+        "ai_summary_enabled": True,
+        "growth_ai_enabled": True,
+        "ai_provider_terms_confirmed": True,
+        "gemini_api_key": "k",
+        "openai_api_key": "k",
+    }
+    gemini = make_settings(ai_provider="gemini", **base).model_copy(
+        update={"app_env": "production"}
+    )
+    assert gemini.ai_summary_active is False and gemini.growth_ai_active is False
+    openai = make_settings(ai_provider="openai", **base).model_copy(
+        update={"app_env": "production"}
+    )
+    assert openai.ai_summary_active is True and openai.growth_ai_active is True
+    # 개발 환경에서는 Gemini 비교 실험 가능 (성인 개발 데이터만)
+    dev = make_settings(ai_provider="gemini", **base)
+    assert dev.ai_summary_active is True

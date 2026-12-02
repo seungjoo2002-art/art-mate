@@ -129,14 +129,14 @@ export const canEnterUniversity = (card) => card.exam_data === 'AVAILABLE'
 // ---------------------------------------------------------------------------- v1.5 비교 분석 상태
 
 const REASON_TEXT = {
-  NOT_CONSENTED: '합격작 비교 분석을 받으려면 외부 AI(Google Gemini) 이미지 전송 동의가 필요해요.',
+  NOT_CONSENTED: '합격작 비교 분석을 받으려면 외부 AI(OpenAI) 이미지 전송 동의가 필요해요.',
   PROVIDER_AGE_RESTRICTED:
-    'Google Gemini 이용 조건에 따라 만 18세 미만은 지금은 합격작 비교 분석을 이용할 수 없어요.',
+    'AI 서비스 이용 조건에 따라 만 18세 미만은 지금은 합격작 비교 분석을 이용할 수 없어요.',
   TEEN_NOT_ENABLED: '만 14~17세 학생의 AI 이용은 아직 열리지 않았어요.',
   UNDER_14_BLOCKED: '만 14세 미만은 지금은 이용할 수 없어요.',
   GUARDIAN_PENDING: '보호자 확인을 기다리고 있어요.',
   FINAL_PHOTO_CHANGED: '제출한 완성작 사진이 바뀌어 이전 분석 결과를 보여 주지 않아요.',
-  AI_BUDGET_EXCEEDED: '지금은 분석 요청이 많아 잠시 후 다시 시도해 주세요.',
+  AI_BUDGET_EXCEEDED: '이번 달 AI 분석 운영 한도에 도달해 지금은 분석할 수 없어요. 다음 달에 다시 시도해 주세요.',
   IMAGE_QUALITY: '사진이 흐리거나 너무 어둡거나 밝아요. 작품 전체를 밝은 곳에서 다시 찍어 올려 주세요.',
   SOURCE_URL_EXPIRED: '사진을 가져오지 못했어요. 다시 요청해 주세요.',
   FREE_TIER_STUDENT_BLOCKED:

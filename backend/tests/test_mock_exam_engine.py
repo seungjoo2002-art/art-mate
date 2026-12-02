@@ -406,3 +406,85 @@ async def test_vision_client_errors() -> None:
 def test_unknown_model_cost_uses_most_expensive_price() -> None:
     assert estimate_cost("unknown-model", 1_000_000, 0) == FALLBACK_PRICE[0]
     assert estimate_cost("gemini-3.8-flash", 1_000_000, 1_000_000) == Decimal("4.500000")
+
+
+# ------------------------------------------------------------------- v1.6 OpenAI 클라이언트
+
+
+def _openai(handler):  # type: ignore[no-untyped-def]
+    from app.mock_exam_analysis.openai_vision import OpenAiVisionClient
+
+    settings = make_settings(openai_api_key="test-key")
+    return OpenAiVisionClient(settings, transport=httpx.MockTransport(handler))
+
+
+async def test_openai_vision_sends_image_strict_schema_no_store() -> None:
+    seen: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["url"] = str(request.url)
+        seen["auth"] = request.headers.get("authorization")
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(
+            200,
+            json={
+                "status": "completed",
+                "usage": {"input_tokens": 1200, "output_tokens": 300},
+                "output": [
+                    {"type": "reasoning"},
+                    {
+                        "type": "message",
+                        "content": [{"type": "output_text", "text": '{"tags": ["a"]}'}],
+                    },
+                ],
+            },
+        )
+
+    out = await _openai(handler).generate(
+        model="gpt-6.1-terra",
+        system="sys",
+        prompt="p",
+        images=[b"\xff\xd8jpeg"],
+        schema={
+            "type": "object",
+            "properties": {"tags": {"type": "array", "items": {"type": "string"}}},
+            "required": ["tags"],
+        },
+    )
+    body = seen["body"]
+    assert seen["url"].endswith("/responses") and seen["auth"] == "Bearer test-key"
+    assert body["store"] is False and "temperature" not in body
+    content = body["input"][0]["content"]
+    assert content[0]["type"] == "input_image" and content[0]["image_url"].startswith(
+        "data:image/jpeg;base64,"
+    )
+    fmt = body["text"]["format"]
+    assert fmt["strict"] is True and fmt["schema"]["additionalProperties"] is False
+    assert out.data == {"tags": ["a"]} and out.input_tokens == 1200 and out.output_tokens == 300
+    # gpt-6.1-terra: 입력 $1 / 출력 $5 per 1M
+    assert out.cost == Decimal("0.002700")
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "expected", "retryable"),
+    [
+        (429, "insufficient_quota", "LLM_QUOTA_EXCEEDED", False),
+        (429, "rate_limit_exceeded", "LLM_RATE_LIMITED", True),
+        (401, "invalid_api_key", "LLM_AUTH_FAILED", False),
+        (500, None, "LLM_UNAVAILABLE", True),
+    ],
+)
+async def test_openai_vision_error_mapping(status, code, expected, retryable) -> None:  # type: ignore[no-untyped-def]
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(status, json={"error": {"code": code, "message": "secret body"}})
+
+    with pytest.raises(LlmError) as exc:
+        await _openai(handler).generate(
+            model="gpt-6-luna",
+            system="s",
+            prompt="p",
+            images=[],
+            schema={"type": "object", "properties": {}, "required": []},
+        )
+    assert exc.value.code == expected and exc.value.retryable is retryable
+    assert "secret body" not in str(exc.value)

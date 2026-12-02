@@ -819,6 +819,7 @@ class NotificationType(StrEnum):
     TASK_REMINDER = "TASK_REMINDER"  # 채택 후 미완료 과제 안내
     GOAL_CHECK = "GOAL_CHECK"  # 학습 목표 확인 안내
     AI_REVISION_READY = "AI_REVISION_READY"  # v1.3 AI 수정본 생성 완료
+    MOCK_EXAM_READY = "MOCK_EXAM_READY"  # v1.6 합격작 비교 분석 완료
 
 
 class AiRevisionStatus(StrEnum):

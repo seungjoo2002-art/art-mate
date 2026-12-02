@@ -21,6 +21,7 @@ import uuid
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import timedelta
+from decimal import Decimal
 
 from sqlalchemy import Select, func, select, true
 from sqlalchemy.exc import IntegrityError
@@ -32,6 +33,7 @@ from app.core.exceptions import (
     ConflictError,
     ErrorCode,
     NotFoundError,
+    RateLimitedError,
     StorageNotConfiguredError,
     StorageUnavailableError,
     UnprocessableError,
@@ -105,7 +107,7 @@ from app.schemas.mock_exams import (
 from app.services import ai_consent_policy as consent_policy
 from app.services.artwork_timer import ArtworkTimerService
 from app.services.artworks import ArtworkService
-from app.services.mock_exam_analysis import analysis_version, reference_ready
+from app.services.mock_exam_analysis import analysis_version, monthly_spent, reference_ready
 
 # 모의고사 작품의 제작 단계: 스케치·중간은 선택, 완성(마지막 단계 = 예전 FINAL)은 제출에 필수
 ATTEMPT_STAGES = ("스케치", "중간", "완성")
@@ -819,6 +821,7 @@ class MockExamService:
             raise ConflictError("AI consent required", code=ErrorCode.AI_CONSENT_REQUIRED)
         if not state.can_request:
             return state  # READY·QUEUED·RUNNING → 그대로 (중복 호출 없음)
+        await self._check_limits(owner)
         photo = await self._final_photo_any(attempt)
         if self.storage is None:
             raise StorageNotConfiguredError()
@@ -862,6 +865,42 @@ class MockExamService:
         attempt = await self._attempt(owner, attempt_id)
         state, _ = await self._comparison(owner, attempt, r)
         return state
+
+    async def _check_limits(self, owner: Profile) -> None:
+        """학생별 하루·한 달 요청 수, 서비스 전체 이번 달 비용 상한 (외부 AI 호출 전에 막음)."""
+        settings = self.settings
+        day_start, _ = clock.local_day_bounds(clock.local_today())
+        month_start = clock.local_month_start()
+
+        async def requested(since: object) -> int:
+            return int(
+                await self.session.scalar(
+                    select(func.count())
+                    .select_from(AiProcessingJob)
+                    .where(
+                        AiProcessingJob.owner_id == owner.id,
+                        AiProcessingJob.job_type == AiJobType.MOCK_EXAM_ANALYZE,
+                        AiProcessingJob.created_at >= since,
+                    )
+                )
+                or 0
+            )
+
+        if await requested(day_start) >= settings.mock_exam_user_daily_limit:
+            raise RateLimitedError(
+                "Daily comparison limit reached", code=ErrorCode.MOCK_EXAM_LIMIT_REACHED
+            )
+        if await requested(month_start) >= settings.mock_exam_user_monthly_limit:
+            raise RateLimitedError(
+                "Monthly comparison limit reached", code=ErrorCode.MOCK_EXAM_LIMIT_REACHED
+            )
+        if await monthly_spent(self.session, settings) >= Decimal(
+            str(settings.mock_exam_budget_usd)
+        ):
+            raise ConflictError(
+                "Service AI budget for this month is used up",
+                code=ErrorCode.MOCK_EXAM_BUDGET_REACHED,
+            )
 
     async def _final_photo_active(self, attempt: MockExamAttempt) -> bool:
         found = await self.session.scalar(

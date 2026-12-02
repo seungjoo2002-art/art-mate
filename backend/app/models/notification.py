@@ -9,7 +9,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, CheckConstraint, ForeignKey, Index, Integer, String, true
+from sqlalchemy import Boolean, CheckConstraint, ForeignKey, Index, Integer, String, text, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin, enum_column
@@ -21,6 +21,11 @@ class Notification(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __table_args__ = (
         Index("uq_notifications_user_dedupe", "user_id", "dedupe_key", unique=True),
         Index("ix_notifications_user_created", "user_id", "created_at"),
+        Index(
+            "ix_notifications_mock_exam_attempt_id",
+            "mock_exam_attempt_id",
+            postgresql_where=text("mock_exam_attempt_id IS NOT NULL"),
+        ),
         CheckConstraint("length(btrim(title)) > 0", name="title_not_blank"),
     )
 
@@ -37,6 +42,10 @@ class Notification(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # v1.3 AI 수정본 생성 완료 알림 (수정본을 지우면 알림도 함께)
     ai_revision_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("artwork_ai_revisions.id", ondelete="CASCADE")
+    )
+    # v1.6 합격작 비교 분석 완료 알림 → 응시 결과 화면 (응시를 지우면 알림도 함께)
+    mock_exam_attempt_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("mock_exam_attempts.id", ondelete="CASCADE")
     )
     # 같은 이벤트 식별 키 (예: report:{id}, task-reminder:{id}:{주차})
     dedupe_key: Mapped[str] = mapped_column(String(150))

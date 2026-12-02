@@ -94,6 +94,23 @@ class AnalysisError(Exception):
         self.retryable = retryable
 
 
+def provider_model_filter(settings: Settings) -> Any:
+    """공급자별 비용 합계 조건 (모델 이름 접두어). 다른 공급자의 과거 비용은 섞지 않는다."""
+    if settings.mock_exam_provider == "openai":
+        return MockExamAiCall.model.like("gpt-%")
+    return MockExamAiCall.model.like("gemini-%")
+
+
+async def monthly_spent(session: Any, settings: Settings) -> Decimal:
+    value = await session.scalar(
+        select(func.coalesce(func.sum(MockExamAiCall.estimated_cost_usd), 0)).where(
+            MockExamAiCall.created_at >= clock.local_month_start(),
+            provider_model_filter(settings),
+        )
+    )
+    return Decimal(value or 0)
+
+
 def analysis_version(settings: Settings) -> str:
     return f"{settings.mock_exam_analysis_version}.{prompts.PROMPT_VERSION}.{TAXONOMY_VERSION}"
 
@@ -120,7 +137,10 @@ class AiCalls:
 
     @property
     def free_tier(self) -> bool:
-        return self.settings.mock_exam_gemini_tier == "free"
+        return (
+            self.settings.mock_exam_provider == "gemini"
+            and self.settings.mock_exam_gemini_tier == "free"
+        )
 
     def _cost(self, model: str, input_tokens: int, output_tokens: int) -> Decimal:
         # 무료 할당량은 실제 청구가 없다 (같은 토큰의 유료 환산은 보고서에서 따로 계산)
@@ -134,11 +154,9 @@ class AiCalls:
         self._last_call = time.monotonic()
 
     async def spent(self) -> Decimal:
+        """이번 달(현지) 현재 공급자 호출의 추정 비용 합계 — 서비스 전체 월 비용 상한."""
         async with self.session_factory() as s:
-            value = await s.scalar(
-                select(func.coalesce(func.sum(MockExamAiCall.estimated_cost_usd), 0))
-            )
-        return Decimal(value or 0)
+            return await monthly_spent(s, self.settings)
 
     async def _log(self, **values: Any) -> None:
         async with self.session_factory() as s:
@@ -437,7 +455,8 @@ class AcceptedWorkPipeline:
                         AcceptedWork.rights_status == RightsStatus.CONFIRMED,
                         # 무료 등급: 입력이 Google 제품 개선에 쓰일 수 있음 → 운영자가 허용한 작품만
                         AcceptedWork.free_tier_allowed
-                        if self.settings.mock_exam_gemini_tier == "free"
+                        if self.settings.mock_exam_provider == "gemini"
+                        and self.settings.mock_exam_gemini_tier == "free"
                         else true(),
                     )
                     .order_by(AcceptedWork.original_filename, AcceptedWork.created_at)
@@ -1214,9 +1233,10 @@ class StudentAnalysis:
             s.add(row)
             await s.commit()
             analysis_id = row.id
-        if self.settings.mock_exam_gemini_tier == "free" and not await self._permitted_demo_image(
-            image
-        ):
+        if (
+            self.settings.mock_exam_provider == "gemini"
+            and self.settings.mock_exam_gemini_tier == "free"
+        ) and not await self._permitted_demo_image(image):
             # 무료 등급에서는 실제 학생(대부분 미성년자) 작품을 보내지 않는다. 사용 허용된 합격작
             # 이미지
             # (시연용 업로드)만 통과 — 내용(지각 해시)으로 판정하므로 다른 사진은 보낼 수 없다

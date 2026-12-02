@@ -143,8 +143,8 @@ ENV_FILE= APP_ENV=test DATABASE_URL=postgresql://postgres@127.0.0.1:55432/artmat
 uv run python ../e2e/local_server.py "$(pwd)" ../e2e-out/tokens.json postgresql://postgres@127.0.0.1:55432/artmate_e2e
 python -X utf8 ../e2e/local_mock_exam_flow.py ../e2e-out/tokens.json ../e2e-out/mock
 
-# 2) 실제 분석 결과로 (개발 DB에 실제 합격작 분석이 있어야 함, 학생 단계도 실제 Gemini — 유료 키·비용 발생)
-export GEMINI_API_KEY=... E2E_REAL_GEMINI=1 MOCK_EXAM_STUDENT_MODEL=gemini-3.1-pro-preview MOCK_EXAM_FEEDBACK_MODEL=gemini-3.6-flash
+# 2) 실제 분석 결과로 (v1.6 OpenAI: DB에 OpenAI 합격작 분석이 있어야 함, 학생 단계도 실제 OpenAI — 비용 발생)
+export OPENAI_API_KEY=... E2E_REAL_AI=1   # 모델 기본: 특징 gpt-6.1-terra, 글 gpt-6-luna
 uv run python ../e2e/local_server.py "$(pwd)" ../e2e-out/tokens.json postgresql://postgres@127.0.0.1:55432/artmate_dev15
 # 학생 작품 자리: 응시 학년도의 기준에 들어 있지 않은 다른 학년도 합격작 (실제 학생 작품이 아님)
 E2E_STUDENT_IMAGE_2024=".../2025/susi/image 71.png" E2E_STUDENT_IMAGE_2025=".../2024/susi/image 97.png" \

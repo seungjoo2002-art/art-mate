@@ -3,7 +3,7 @@
 흐름: 9개 대학(가나다순·시연용 경향·준비 중 대학) → 건국대 → 학년도 → 학과(11개, 준비 중 7개) →
 수시(정시 준비 중) → 문제 상세(글로컬 출처) → 시작 → 업로드 → 제출 → 동의 → 합격작 비교 분석 →
 결과(세 영역, 수치 없음) → 새로고침 유지 → 아카이브 연결 → 기존 화면 회귀 → 다른 학생 차단.
-Worker는 /__e2e/drain. 서버가 FakeVision이면 가짜 분석, E2E_REAL_GEMINI=1이면 실제 Gemini.
+Worker는 /__e2e/drain. 서버가 FakeVision이면 가짜 분석, E2E_REAL_AI=1이면 실제 OpenAI (v1.6).
 
 외부 서비스만 대체: Supabase 인증(테스트 키), Storage(메모리, 브라우저 업로드는 /__e2e/storage/put 중계).
 AI 호출 없음. 운영 DB·운영 API에 접근하지 않는다.
@@ -285,14 +285,14 @@ def flow(browser, mobile, dept, year):
     page.wait_for_function(
         "['동의하고 분석 받기', '합격작 비교 분석 받기'].some(t => document.body.innerText.includes(t))")
     if page.get_by_role("link", name="동의하고 분석 받기").count():
-        check(f"{tag} 동의 전: 동의 안내 (외부 전송 전)", "Google Gemini" in text(page))
+        check(f"{tag} 동의 전: 동의 안내 (외부 전송 전)", "OpenAI" in text(page))
         page.get_by_role("link", name="동의하고 분석 받기").click()
         page.wait_for_url("**/ai-consent?purpose=MOCK_EXAM_COMPARISON")
-        page.wait_for_selector("text=Google Gemini")
+        page.wait_for_selector("text=OpenAI, L.L.C.")
         shot(page, f"{tag}-10a-consent")
         page.get_by_label("태어난 해").select_option("2000")
         page.get_by_label("태어난 달").select_option("01")
-        page.get_by_text("AI(Google Gemini)로 보내는 데 동의합니다").click()
+        page.get_by_text("AI(OpenAI)로 보내는 데 동의합니다").click()
         page.get_by_role("button", name="동의하기").click()
         page.wait_for_url(f"**/mock-exams/attempts/{attempt_id}/result")
     page.get_by_role("button", name="합격작 비교 분석 받기").click()

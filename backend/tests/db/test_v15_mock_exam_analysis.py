@@ -79,6 +79,7 @@ def _settings(app, **extra):  # type: ignore[no-untyped-def]
         update={
             "mock_exam_analysis_enabled": True,
             "gemini_api_key": __import__("pydantic").SecretStr("test-key"),
+            "openai_api_key": __import__("pydantic").SecretStr("test-key"),
             "mock_exam_common_min_works": 2,
         }
         | extra
@@ -237,7 +238,9 @@ async def test_selection_years_departments_and_shared_exam(  # type: ignore[no-u
     assert by[(ids["조형예술학과"], 2025, "EARLY")]["demo_mapping"] is False
     assert by[(ids["실내디자인학과"], 2024, "EARLY")]["demo_mapping"] is False
     card = by[(ids["산업디자인학과"], 2024, "EARLY")]["exams"][0]
-    assert "글로컬캠퍼스" in card["student_notice"] and card["time_limit_minutes"] is None
+    # 고사 시간 4시간은 글로컬캠퍼스 입학처 공지로 확인 (v1.6), 문제 원문은 미공개 → 비워 둠
+    assert "글로컬캠퍼스" in card["student_notice"] and card["time_limit_minutes"] == 240
+    assert "실기 문제 원문은 공개되지 않아" in card["student_notice"]
 
 
 async def test_start_keeps_chosen_department_and_rejects_unlinked(  # type: ignore[no-untyped-def]
@@ -465,7 +468,8 @@ async def test_student_analysis_end_to_end(  # type: ignore[no-untyped-def]
     runner = _runner(app, storage, vision)
     assert await runner.run_once() is True
     assert len(vision.calls) == 2  # 학생 특징 1 + 피드백 1 (합격작은 다시 분석하지 않음)
-    assert {c["model"] for c in vision.calls} == {app.state.settings.gemini_model}
+    # v1.6 기본 공급자 OpenAI: 특징=gpt-6.1-terra, 글=gpt-6-luna
+    assert {c["model"] for c in vision.calls} == {"gpt-6.1-terra", "gpt-6-luna"}
 
     detail = (await client.get(base, headers=student.headers)).json()
     assert_student_safe(detail)
@@ -535,12 +539,17 @@ async def test_consent_minors_and_unsubmitted(  # type: ignore[no-untyped-def]
     r = await client.post(f"{base}/analysis", headers=student.headers)
     assert r.status_code == 409 and r.json()["error"]["code"] == "AI_CONSENT_REQUIRED"
 
-    # 만 18세 미만: Gemini 약관 → 운영자 허용 전까지 보내지 않음
-    teen, t_attempt, _ = await _submitted(app, client, actors, storage, birth="2010-01")
-    state = (await client.get(f"{API}/attempts/{t_attempt['id']}", headers=teen.headers)).json()[
-        "comparison"
-    ]
-    assert state["status"] == "CONSENT_REQUIRED" and state["reason"] == "PROVIDER_AGE_RESTRICTED"
+    # 만 14~17세: 청소년 AI가 꺼져 있으면 보내지 않음
+    teen_birth = f"{__import__('datetime').date.today().year - 16}-01"
+    teen, t_attempt, _ = await _submitted(app, client, actors, storage, birth=teen_birth)
+    t_base = f"{API}/attempts/{t_attempt['id']}"
+    state = (await client.get(t_base, headers=teen.headers)).json()["comparison"]
+    assert state["status"] == "CONSENT_REQUIRED" and state["reason"] == "TEEN_NOT_ENABLED"
+    # (개발 전용) 공급자가 바뀌면 이전 공급자 기준 동의는 쓰지 않는다 (OpenAI 동의 → Gemini 무효)
+    app.state.settings = app.state.settings.model_copy(update={"mock_exam_provider": "gemini"})
+    state = (await client.get(t_base, headers=teen.headers)).json()["comparison"]
+    assert state["status"] == "CONSENT_REQUIRED" and state["reason"] == "NOT_CONSENTED"
+    app.state.settings = app.state.settings.model_copy(update={"mock_exam_provider": "openai"})
     jobs = await _sql(
         app, "SELECT count(*) FROM ai_processing_jobs WHERE job_type = 'MOCK_EXAM_ANALYZE'"
     )
@@ -644,10 +653,10 @@ async def test_failure_retry_budget_and_photo_change(  # type: ignore[no-untyped
     )
     assert detail["feedback"] is None
 
-    # 예산 상한: 새 학생 요청은 호출 없이 실패
-    app.state.settings = app.state.settings.model_copy(update={"mock_exam_budget_usd": 0.0})
+    # 예산 상한: 이미 대기 중인 요청은 Worker가 호출 없이 실패 처리
     s2, a2, _ = await _submitted(app, client, actors, storage)
     await client.post(f"{API}/attempts/{a2['id']}/analysis", headers=s2.headers)
+    app.state.settings = app.state.settings.model_copy(update={"mock_exam_budget_usd": 0.0})
     v2 = FakeVision()
     await _runner(app, storage, v2).run_once()
     assert v2.calls == []
@@ -655,6 +664,10 @@ async def test_failure_retry_budget_and_photo_change(  # type: ignore[no-untyped
         "comparison"
     ]
     assert state["status"] == "FAILED" and state["reason"] == "AI_BUDGET_EXCEEDED"
+    # 새 요청은 작업을 만들기 전에 거절 (서비스 전체 이번 달 상한)
+    s3, a3, _ = await _submitted(app, client, actors, storage)
+    r = await client.post(f"{API}/attempts/{a3['id']}/analysis", headers=s3.headers)
+    assert r.status_code == 409 and r.json()["error"]["code"] == "MOCK_EXAM_BUDGET_REACHED"
 
 
 async def test_analysis_off_or_no_reference_shows_preparing(  # type: ignore[no-untyped-def]
@@ -721,7 +734,10 @@ async def test_free_tier_sends_only_allowed_works_and_resumes_after_quota(  # ty
 
     monkeypatch.setattr(_asyncio, "sleep", fake_sleep)
     settings = _settings(
-        app, mock_exam_gemini_tier="free", mock_exam_private_dir=str(tmp_path / "store")
+        app,
+        mock_exam_provider="gemini",
+        mock_exam_gemini_tier="free",
+        mock_exam_private_dir=str(tmp_path / "store"),
     )
     items = []
     for i, allowed in enumerate([True, True, True, False]):
@@ -783,7 +799,9 @@ async def test_free_tier_sends_only_allowed_works_and_resumes_after_quota(  # ty
 async def test_free_tier_never_sends_real_student_work(  # type: ignore[no-untyped-def]
     app, client, actors, storage, analyzed
 ) -> None:
-    app.state.settings = app.state.settings.model_copy(update={"mock_exam_gemini_tier": "free"})
+    app.state.settings = app.state.settings.model_copy(
+        update={"mock_exam_gemini_tier": "free", "mock_exam_provider": "gemini"}
+    )
     await _sql(app, "UPDATE accepted_works SET free_tier_allowed = true")
     student, attempt, _ = await _submitted(app, client, actors, storage)
     await client.post(f"{API}/attempts/{attempt['id']}/analysis", headers=student.headers)
@@ -866,3 +884,108 @@ async def test_parallel_analysis_no_duplicate_calls(  # type: ignore[no-untyped-
         " WHERE feature_key NOT LIKE 'note.%' GROUP BY 1",
     )
     assert len(rows) == 6 and len({r[1] for r in rows}) == 1  # 작품마다 같은 수의 특징 행
+
+
+# ============================================================================ v1.6 공급자·한도·알림
+
+
+async def test_v16_teen_guardian_limits_and_notification(  # type: ignore[no-untyped-def]
+    app, client, actors, storage, analyzed
+) -> None:
+    """OpenAI(보호자 동의 조건) → 만 14~17세는 보호자 확인 뒤에만, 완료 알림, 학생별 하루 한도."""
+    app.state.settings = app.state.settings.model_copy(
+        update={
+            "ai_teens_enabled": True,
+            "ai_teen_guardian_required": True,
+            "mock_exam_user_daily_limit": 1,
+        }
+    )
+    teen_birth = f"{__import__('datetime').date.today().year - 16}-01"
+    teen, attempt, _ = await _submitted(app, client, actors, storage, birth=None)
+    granted = await client.post(
+        "/api/v1/ai-processing-consents",
+        json={
+            "policy_version": app.state.settings.ai_mock_exam_consent_version,
+            "agreed": True,
+            "birth_year_month": teen_birth,
+            "purpose": "MOCK_EXAM_COMPARISON",
+        },
+        headers=teen.headers,
+    )
+    assert granted.status_code == 201, granted.text
+    body = granted.json()
+    assert body["is_valid"] is False and body["reason"] == "GUARDIAN_PENDING"
+    base = f"{API}/attempts/{attempt['id']}"
+    state = (await client.get(base, headers=teen.headers)).json()["comparison"]
+    assert state["status"] == "CONSENT_REQUIRED" and state["reason"] == "GUARDIAN_PENDING"
+    r = await client.post(f"{base}/analysis", headers=teen.headers)
+    assert r.json()["error"]["code"] == "AI_CONSENT_REQUIRED"
+    me = (
+        await client.get(
+            "/api/v1/ai-processing-consents/me?purpose=MOCK_EXAM_COMPARISON", headers=teen.headers
+        )
+    ).json()
+    assert me["provider"] == "OPENAI"
+
+    confirmed = await client.post(
+        "/api/v1/guardian-consents/confirm",
+        json={
+            "token": body["guardian_token"],
+            "guardian_name": "보호자",
+            "relationship": "PARENT",
+            "agreed": True,
+        },
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    state = (await client.get(base, headers=teen.headers)).json()["comparison"]
+    assert state["status"] == "NOT_REQUESTED" and state["can_request"]
+
+    r = await client.post(f"{base}/analysis", headers=teen.headers)
+    assert r.status_code == 200 and r.json()["status"] == "QUEUED"
+    vision = FakeVision()
+    await _runner(app, storage, vision).run_once()
+    assert (await client.get(base, headers=teen.headers)).json()["comparison"]["status"] == "READY"
+    # 완료 알림 → 결과 화면 링크 (다른 화면으로 가도 확인 가능)
+    notes = (await client.get("/api/v1/notifications", headers=teen.headers)).json()
+    items = notes["items"] if isinstance(notes, dict) else notes
+    ready = [n for n in items if n["type"] == "MOCK_EXAM_READY"]
+    assert len(ready) == 1 and ready[0]["mock_exam_attempt_id"] == attempt["id"]
+
+    # 하루 한도 1: 같은 학생의 다음 요청은 외부 AI 호출·작업 생성 전에 거절
+    from app.core.exceptions import ErrorCode, RateLimitedError
+    from app.models.profile import Profile
+    from app.services.mock_exams import MockExamService
+
+    async with app.state.database.session_factory() as session:
+        owner = await session.get(Profile, teen.user_id)
+        svc = MockExamService(session, app.state.settings, storage)
+        with pytest.raises(RateLimitedError) as exc:
+            await svc._check_limits(owner)
+        assert exc.value.code == ErrorCode.MOCK_EXAM_LIMIT_REACHED
+
+
+async def test_v16_monthly_spend_is_per_provider(  # type: ignore[no-untyped-def]
+    app, analyzed
+) -> None:
+    """이번 달 비용 상한은 현재 공급자 호출만 센다 (Gemini 비용이 OpenAI 상한에 섞이지 않음)."""
+    from decimal import Decimal
+
+    from app.services.mock_exam_analysis import monthly_spent
+
+    async with app.state.database.session_factory() as session:
+        before = await monthly_spent(session, app.state.settings)
+    await _sql(
+        app,
+        "INSERT INTO mock_exam_ai_calls (id, purpose, model, status, input_tokens, output_tokens,"
+        " latency_ms, estimated_cost_usd, created_at, updated_at) VALUES (gen_random_uuid(),"
+        " 'STUDENT_FEATURES', 'gemini-3.1-pro-preview', 'OK', 0, 0, 0, 3.5, now(), now()),"
+        " (gen_random_uuid(), 'STUDENT_FEATURES', 'gpt-6.1-terra', 'OK', 0, 0, 0, 0.25,"
+        " now() - interval '62 days', now())",
+    )
+    async with app.state.database.session_factory() as session:
+        after = await monthly_spent(session, app.state.settings)
+        gemini = await monthly_spent(
+            session, app.state.settings.model_copy(update={"mock_exam_provider": "gemini"})
+        )
+    # 지난달 OpenAI 0.25는 빠지고, Gemini 3.5는 OpenAI 합계에 섞이지 않는다
+    assert after == before and gemini >= Decimal("3.5")

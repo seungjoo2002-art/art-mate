@@ -295,7 +295,16 @@ class Settings(BaseSettings):
     mock_exam_analysis_version: str = Field(
         default="v1.5.0", min_length=1, max_length=40, pattern=r"^[A-Za-z0-9._-]+$"
     )
-    # 역할별 Gemini 모델 ID (모델 비교 실험 후 정함. 빈 값이면 GEMINI_MODEL)
+    # v1.6 분석 공급자. Gemini API·Vertex AI 약관은 18세 미만이 이용할 가능성이 높은
+    # 서비스에서 사용을
+    # 금지하므로 운영 기본값은 openai (OpenAI는 보호자 동의를 조건으로 미성년자 이용 허용, §3.3(c))
+    mock_exam_provider: Literal["openai", "gemini"] = "openai"
+    mock_exam_openai_reasoning_effort: Literal["none", "low", "medium", "high"] = "low"
+    # 학생별 요청 한도 (비교 분석 요청 수, 실패한 요청 포함) — 남용·비용 방지
+    mock_exam_user_daily_limit: int = Field(default=3, ge=0, le=100)
+    mock_exam_user_monthly_limit: int = Field(default=30, ge=0, le=1000)
+    # 역할별 모델 ID (빈 값이면 공급자 기본)
+    # openai: 특징=gpt-6.1-terra, 글=gpt-6-luna / gemini: GEMINI_MODEL
     mock_exam_accepted_model: str = Field(default="", pattern=r"^[a-z0-9.-]*$")
     mock_exam_student_model: str = Field(default="", pattern=r"^[a-z0-9.-]*$")
     mock_exam_feedback_model: str = Field(default="", pattern=r"^[a-z0-9.-]*$")
@@ -323,8 +332,8 @@ class Settings(BaseSettings):
     mock_exam_common_min_works: int = Field(default=3, ge=1, le=100)
     # 두 학년도 공통 특징: 각 학년도에서 이 비율 이상 (학년도별 표본 수 차이를 같은 비중으로 봄)
     mock_exam_trend_min_ratio: float = Field(default=0.5, gt=0, le=1)
-    # 외부 AI 누적 추정 비용 상한 (USD). 넘으면 새 호출을 하지 않는다 (mock_exam_ai_calls 합계)
-    mock_exam_budget_usd: float = Field(default=5.0, ge=0, le=1000)
+    # 외부 AI 추정 비용 상한 (USD, 이번 달·현재 공급자 합계). 넘으면 새 호출을 하지 않는다
+    mock_exam_budget_usd: float = Field(default=3.0, ge=0, le=1000)
     # 분석용 이미지 긴 변 (px). 원본은 그대로 두고 분석 사본만 줄인다
     mock_exam_analysis_max_side: int = Field(default=1600, ge=512, le=4096)
     # 합격작 원본·분석본 비공개 저장 위치 (로컬 파일 저장소, git 제외)
@@ -575,25 +584,51 @@ class Settings(BaseSettings):
         return self.is_deployed and not self.ai_provider_terms_confirmed
 
     def mock_exam_model(self, role: str) -> str:
-        """역할별 모델 (accepted / student / feedback / trend). 비어 있으면 GEMINI_MODEL."""
+        """역할별 모델 (accepted / student / feedback / trend). 비어 있으면 공급자 기본."""
         value = getattr(self, f"mock_exam_{role}_model")
-        return value or self.gemini_model
+        if value:
+            return value
+        if self.mock_exam_provider == "openai":
+            return "gpt-6.1-terra" if role in ("accepted", "student") else "gpt-6-luna"
+        return self.gemini_model
+
+    @property
+    def mock_exam_provider_configured(self) -> bool:
+        key = self.openai_api_key if self.mock_exam_provider == "openai" else self.gemini_api_key
+        return key is not None and bool(key.get_secret_value())
 
     @property
     def mock_exam_analysis_active(self) -> bool:
-        """학생 비교 분석을 실제로 쓸 수 있음: 플래그 + Gemini 키 + 배포 환경이면 약관 확인."""
-        return (
-            self.mock_exam_analysis_enabled and self.gemini_configured and not self.ai_terms_blocked
-        )
+        """학생 비교 분석을 요청할 수 있음: 플래그 + 배포 환경이면 약관 확인.
+        배포 환경에서는 Gemini를
+        쓰지 않는다 (18세 미만 이용 서비스 금지 약관). 키는 Worker에서만 쓴다."""
+        if self.is_deployed and self.mock_exam_provider == "gemini":
+            return False
+        return self.mock_exam_analysis_enabled and not self.ai_terms_blocked
+
+    @property
+    def gemini_provider_blocked(self) -> bool:
+        """v1.6: 배포 환경에서는 요약·성장 AI에 Gemini를 쓰지 않는다. Gemini API 약관(Age
+        Requirements)과 Google Cloud Service Specific Terms §20(d)는 18세 미만이 이용할 가능성이
+        높은 서비스를 금지한다 (docs/ai-provider-minors-v1.6.md)."""
+        return self.is_deployed and self.ai_provider == "gemini"
 
     @property
     def ai_summary_active(self) -> bool:
         """AI 첨삭 요약을 실제로 쓸 수 있음 (플래그 + 배포 환경에서는 운영자 확인)."""
-        return self.ai_summary_enabled and not self.ai_terms_blocked
+        return (
+            self.ai_summary_enabled
+            and not self.ai_terms_blocked
+            and not self.gemini_provider_blocked
+        )
 
     @property
     def growth_ai_active(self) -> bool:
-        return self.growth_ai_enabled and not self.ai_terms_blocked
+        return (
+            self.growth_ai_enabled
+            and not self.ai_terms_blocked
+            and not self.gemini_provider_blocked
+        )
 
     @property
     def image_edit_active(self) -> bool:

@@ -47,7 +47,7 @@ export default function GuardianConsentPage() {
     return (
       <FullScreenStatus
         title="동의를 확인했어요"
-        description="이제 학생이 AI 첨삭 정리를 쓸 수 있어요. 동의는 학생 마이페이지에서 언제든 철회할 수 있어요."
+        description="이제 학생이 동의한 AI 기능을 쓸 수 있어요. 동의는 학생 마이페이지에서 언제든 철회할 수 있어요."
       />
     )
   }
@@ -76,7 +76,7 @@ export default function GuardianConsentPage() {
           <div>
             <h2 className={formStyles.title}>{copy.title} (보호자 확인)</h2>
             <p className={formStyles.sub}>
-              자녀가 ART MATE에서 AI 첨삭 정리를 쓰려고 해요. 이 기능에는 보호자(법정대리인)의
+              자녀가 ART MATE에서 AI 기능({copy.title})을 쓰려고 해요. 이 기능에는 보호자(법정대리인)의
               동의가 필요해요.
               {data.age_band === 'UNDER_14' &&
                 ' 만 14세 미만은 동의하더라도 서비스 준비가 끝날 때까지 AI 정리를 쓸 수 없어요.'}

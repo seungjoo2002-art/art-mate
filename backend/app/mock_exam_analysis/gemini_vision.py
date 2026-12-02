@@ -40,6 +40,9 @@ PRICES: dict[str, tuple[Decimal, Decimal]] = {
     "gemini-4-neon": (Decimal("3.00"), Decimal("15.00")),
     "gemini-4-carbon": (Decimal("4.00"), Decimal("20.00")),
     "gemini-4-argon": (Decimal("4.00"), Decimal("20.00")),
+    # v1.6 OpenAI (2026-12-02 developers.openai.com/api/docs/pricing, Standard, 272K 이하 입력)
+    "gpt-6.1-terra": (Decimal("1.00"), Decimal("5.00")),
+    "gpt-6-luna": (Decimal("0.10"), Decimal("0.50")),
 }
 FALLBACK_PRICE = (Decimal("4.00"), Decimal("20.00"))
 
