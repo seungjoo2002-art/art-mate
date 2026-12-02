@@ -33,16 +33,15 @@ PURPOSE_JOB_TYPES: dict[AiConsentPurpose, tuple[AiJobType, ...]] = {
     AiConsentPurpose.FEEDBACK_SUMMARY: (AiJobType.SUMMARIZE,),
     AiConsentPurpose.GROWTH_COACHING: (AiJobType.GROWTH_REPORT, AiJobType.PRACTICE_RECOMMEND),
     AiConsentPurpose.VISUAL_CRITIQUE: (AiJobType.IMAGE_REVISE,),
+    AiConsentPurpose.MOCK_EXAM_COMPARISON: (AiJobType.MOCK_EXAM_ANALYZE,),
 }
 
 
 def consent_version(settings: Settings, purpose: AiConsentPurpose) -> str:
     """현재 동의서 버전 (판정 규칙 전체는 ai_consent_policy.evaluate)."""
-    if purpose == AiConsentPurpose.GROWTH_COACHING:
-        return settings.ai_growth_consent_version
-    if purpose == AiConsentPurpose.VISUAL_CRITIQUE:
-        return settings.ai_visual_consent_version
-    return settings.ai_consent_version
+    from app.services.ai_consent_policy import required_version
+
+    return required_version(settings, purpose)
 
 
 async def skip_pending_narratives(session: AsyncSession, owner_id: uuid.UUID) -> None:

@@ -1,0 +1,30 @@
+{
+  "_comment": "테스트 환경 전용 (APP_ENV=development/test). 가상의 ART MATE 테스트대학교 — 통합 실기(학과 선택 생략) 흐름 확인용. slug가 'test-'로 시작하면 staging/production에서는 DB에 있어도 학생에게 보이지 않고, 가져오기 스크립트도 그 환경에서는 거부한다.",
+  "universities": [
+    {
+      "slug": "test-artmate-unified",
+      "name": "ART MATE 테스트대학교",
+      "data_status": "DEMO",
+      "sort_order": 900,
+      "units": [
+        {
+          "name": "[임시] 통합 실기",
+          "kind": "UNIFIED",
+          "description": "대학 전체가 하나의 실기고사를 보는 경우(학과 선택 생략)를 확인하기 위한 가상 대학입니다.",
+          "data_status": "DEMO",
+          "exams": [
+            {
+              "admission_year": 2026,
+              "track": "REGULAR",
+              "title": "[시연용] 통합 실기 임시 문제",
+              "practical_type": "BASIC_DESIGN",
+              "time_limit_minutes": 180,
+              "prompt_text": "통합 실기 흐름 확인용 임시 문제입니다. 실제 대학의 문제가 아닙니다.",
+              "data_status": "DEMO"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

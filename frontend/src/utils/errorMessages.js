@@ -21,6 +21,15 @@ const API_MESSAGES = {
   NOT_FOUND: '찾을 수 없거나 볼 수 없는 항목이에요.',
   FORBIDDEN: '이 기능을 사용할 권한이 없어요.',
 
+  // v1.4 실기 모의고사
+  MOCK_EXAM_NOT_IN_PROGRESS: '이미 제출했거나 취소한 모의고사예요.',
+  MOCK_EXAM_FINAL_PHOTO_INVALID: '완성 단계에 올린 사진만 최종 완성작으로 제출할 수 있어요.',
+  MOCK_EXAM_DEPARTMENT_INVALID: '선택한 학과는 이 학년도 실기고사와 연결되어 있지 않아요.',
+  MOCK_EXAM_ANALYSIS_UNAVAILABLE: '이 실기고사는 합격작 비교 분석을 아직 준비 중이에요.',
+  MOCK_EXAM_NOT_SUBMITTED: '완성작을 제출한 뒤에 합격작 비교 분석을 받을 수 있어요.',
+  MOCK_EXAM_LIMIT_REACHED: '합격작 비교 분석 요청 한도(하루·한 달)에 도달했어요. 나중에 다시 시도해 주세요.',
+  MOCK_EXAM_BUDGET_REACHED: '이번 달 AI 분석 운영 한도에 도달해 지금은 분석할 수 없어요. 다음 달에 다시 시도해 주세요.',
+
   // 작품 사진 (docs/frontend-integration-v0.4.md §7)
   UNSUPPORTED_FILE_TYPE: 'JPG·JPEG·PNG·WEBP·HEIC·HEIF 사진만 올릴 수 있어요.',
   FILE_TOO_LARGE: '파일이 너무 커요. 사진은 10MB, 녹음은 25MB 이하만 올릴 수 있어요.',

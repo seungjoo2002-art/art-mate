@@ -537,7 +537,10 @@ class ArtworkService:
 
     # ------------------------------------------------------------------ owner: artworks
 
-    async def create(self, owner: Profile, data: ArtworkCreate) -> ArtworkDetail:
+    async def create(
+        self, owner: Profile, data: ArtworkCreate, *, commit: bool = True
+    ) -> ArtworkDetail:
+        """commit=False: 호출한 서비스가 같은 트랜잭션에서 더 쓰고 직접 커밋한다 (v1.4 모의고사)."""
         links = await self._resolve_links(owner, data.academy_id, data.class_id, data.task_id)
         artwork = Artwork(
             id=uuid.uuid4(),
@@ -580,7 +583,10 @@ class ArtworkService:
         if data.recommendation_id is not None:
             await self.session.flush()
             await link_artwork(self.session, owner, data.recommendation_id, artwork)
-        await self.session.commit()
+        if commit:
+            await self.session.commit()
+        else:
+            await self.session.flush()
         await self.session.refresh(artwork)
         return ArtworkDetail(
             **artwork_read(artwork, []),

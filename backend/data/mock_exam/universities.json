@@ -1,0 +1,63 @@
+{
+  "_comment": "실기 모의고사 대학 목록 (v1.5 시연: 9개, 가나다순 = sort_order 동일 + 이름순). 모두 UNVERIFIED(공식 모집요강 확인 전). 로고는 공식 이용 승인 전까지 비움(기본 아이콘). 목록에서 뺀 대학은 삭제하지 않고 is_active=false로 숨긴다.",
+  "universities": [
+    {
+      "slug": "konkuk",
+      "name": "건국대학교",
+      "sort_order": 10
+    },
+    {
+      "slug": "khu",
+      "name": "경희대학교",
+      "sort_order": 10
+    },
+    {
+      "slug": "kookmin",
+      "name": "국민대학교",
+      "sort_order": 10
+    },
+    {
+      "slug": "dankook-jukjeon",
+      "name": "단국대학교",
+      "campus": "죽전",
+      "sort_order": 10
+    },
+    {
+      "slug": "seoultech",
+      "name": "서울과학기술대학교",
+      "sort_order": 10
+    },
+    {
+      "slug": "snu",
+      "name": "서울대학교",
+      "sort_order": 10
+    },
+    {
+      "slug": "sookmyung",
+      "name": "숙명여자대학교",
+      "sort_order": 10
+    },
+    {
+      "slug": "ewha",
+      "name": "이화여자대학교",
+      "sort_order": 10
+    },
+    {
+      "slug": "cau",
+      "name": "중앙대학교",
+      "sort_order": 10
+    },
+    {
+      "slug": "skku",
+      "name": "성균관대학교",
+      "is_active": false,
+      "sort_order": 10
+    },
+    {
+      "slug": "hanyang-erica",
+      "name": "한양대학교 ERICA",
+      "is_active": false,
+      "sort_order": 10
+    }
+  ]
+}

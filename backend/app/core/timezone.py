@@ -39,6 +39,12 @@ def local_datetime(day: date, wall_time: time) -> datetime:
     return datetime.combine(day, wall_time, tzinfo=ACADEMY_TZ)
 
 
+def local_month_start(now: datetime | None = None) -> datetime:
+    """현지 이번 달 1일 0시 (UTC aware). 월별 한도·비용 상한 계산용."""
+    today = to_local(now or utc_now()).date()
+    return local_datetime(today.replace(day=1), time.min).astimezone(UTC)
+
+
 def local_day_bounds(day: date) -> tuple[datetime, datetime]:
     """현지 날짜 하루의 [시작, 다음 날 시작) 구간 (UTC aware)."""
     start = local_datetime(day, time.min)

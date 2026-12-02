@@ -16,6 +16,8 @@ dependencies = [
     "tzdata>=2025.2",
     "pillow>=11.0",
     "httpx>=0.28",
+    "opencv-python-headless>=4.10",
+    "numpy>=2.0",
 ]
 
 [project.optional-dependencies]
@@ -71,6 +73,11 @@ ignore = [
 # 한국어 프롬프트 문장 (v1.2)
 "app/services/stt_correction.py" = ["E501"]
 "app/services/growth_briefing.py" = ["E501"]
+# v1.5 실기 모의고사 Gemini 지시문 (한국어)
+"app/mock_exam_analysis/prompts.py" = ["E501"]
+# 관리자 CLI의 한국어 안내 출력
+"scripts/mock_exam_analyze.py" = ["E501"]
+"scripts/mock_exam_transfer.py" = ["E501"]
 "app/services/growth_insights.py" = ["E501"]
 "app/schemas/insights.py" = ["E501"]
 

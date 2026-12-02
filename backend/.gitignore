@@ -24,3 +24,6 @@ htmlcov/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# 실기 모의고사 합격작 이미지·목록 (이용 권한 제한, 저장소에 올리지 않음)
+data/mock_exam/private/

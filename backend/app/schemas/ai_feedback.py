@@ -79,7 +79,14 @@ class AiConsentStatus(BaseModel):
     required_version: str
     is_valid: bool = Field(description="현재 버전에 유효한 동의가 있음 → AI 요약 요청 가능")
     reason: (
-        Literal["NOT_CONSENTED", "TEEN_NOT_ENABLED", "UNDER_14_BLOCKED", "GUARDIAN_PENDING"] | None
+        Literal[
+            "NOT_CONSENTED",
+            "TEEN_NOT_ENABLED",
+            "UNDER_14_BLOCKED",
+            "GUARDIAN_PENDING",
+            "PROVIDER_AGE_RESTRICTED",  # v1.5 Gemini 약관: 만 18세 미만 (운영자 허용 전)
+        ]
+        | None
     ) = Field(
         default=None,
         description="유효하지 않은 이유: NOT_CONSENTED 동의 없음·이전 버전·다른 제공자 / "

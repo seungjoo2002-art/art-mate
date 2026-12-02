@@ -38,12 +38,20 @@ NOT_CONSENTED = "NOT_CONSENTED"  # 동의 없음·철회·이전 버전·다른 
 GUARDIAN_PENDING = "GUARDIAN_PENDING"  # 보호자 확인 대기
 TEEN_NOT_ENABLED = "TEEN_NOT_ENABLED"  # 만 14~17세 전송을 운영자가 아직 허용하지 않음
 UNDER_14_BLOCKED = "UNDER_14_BLOCKED"  # 만 14세 미만 (법정대리인 확인 방법·ZDR 승인 전)
+# v1.5 실기 모의고사 합격작 비교(Gemini): Gemini API 추가 약관상 만 18세 미만 사용 불가 (운영자 허용
+# 전)
+PROVIDER_AGE_RESTRICTED = "PROVIDER_AGE_RESTRICTED"
 
 
 def provider_for(settings: Settings, purpose: AiConsentPurpose | None = None) -> AiProvider:
     """목적별 외부 AI 제공자. v1.3 작품 이미지(VISUAL_CRITIQUE)는 OpenAI만 쓴다 (Gemini API 약관은
     18세 미만이 이용할 가능성이 높은 서비스를 금지 → 이미지 수정에 쓰지 않음)."""
     if purpose == AiConsentPurpose.VISUAL_CRITIQUE:
+        return AiProvider.OPENAI
+    # v1.6 실기 모의고사 합격작 비교: 합격작 분석과 같은 공급자 (운영 기본 OpenAI)
+    if purpose == AiConsentPurpose.MOCK_EXAM_COMPARISON:
+        if settings.mock_exam_provider == "gemini":
+            return AiProvider.GOOGLE_GEMINI
         return AiProvider.OPENAI
     return AiProvider.OPENAI if settings.ai_provider == "openai" else AiProvider.GOOGLE_GEMINI
 
@@ -53,6 +61,8 @@ def required_version(settings: Settings, purpose: AiConsentPurpose) -> str:
         return settings.ai_growth_consent_version
     if purpose == AiConsentPurpose.VISUAL_CRITIQUE:
         return settings.ai_visual_consent_version
+    if purpose == AiConsentPurpose.MOCK_EXAM_COMPARISON:
+        return settings.ai_mock_exam_consent_version
     return settings.ai_consent_version
 
 
@@ -90,7 +100,11 @@ def needs_guardian(
     """
     if band == AiAgeBand.UNDER_14:
         return True
-    if band == AiAgeBand.TEEN and purpose == AiConsentPurpose.VISUAL_CRITIQUE:
+    # 작품 이미지를 OpenAI로 보내는 기능(AI 수정본·합격작 비교): 만 14~17세도 보호자 확인
+    if band == AiAgeBand.TEEN and purpose in (
+        AiConsentPurpose.VISUAL_CRITIQUE,
+        AiConsentPurpose.MOCK_EXAM_COMPARISON,
+    ):
         return True
     return band == AiAgeBand.TEEN and settings.ai_teen_guardian_required
 
@@ -113,6 +127,14 @@ def evaluate(
     ):
         return ConsentState(False, NOT_CONSENTED)
     band = consent.age_band
+    # v1.5 Gemini 약관: 만 18세 미만은 운영자가 법률 검토 후 허용하기 전까지 보내지 않는다
+    if (
+        purpose == AiConsentPurpose.MOCK_EXAM_COMPARISON
+        and settings.mock_exam_provider == "gemini"
+        and band != AiAgeBand.ADULT
+        and not settings.mock_exam_gemini_minors_allowed
+    ):
+        return ConsentState(False, PROVIDER_AGE_RESTRICTED)
     if band == AiAgeBand.TEEN and not settings.ai_teens_enabled:
         return ConsentState(False, TEEN_NOT_ENABLED)
     if band == AiAgeBand.UNDER_14 and not (

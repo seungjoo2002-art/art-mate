@@ -52,6 +52,7 @@ from app.integrations.supabase.storage import (
     StorageObjectNotFound,
     StorageObjectTooLarge,
 )
+from app.mock_exam_analysis.gemini_vision import VisionLlm
 from app.models.ai_feedback import (
     AiProcessingConsent,
     AiProcessingJob,
@@ -179,8 +180,12 @@ class JobRunner:
         job_types: frozenset[AiJobType] | None = None,
         image_editor: ImageEditor | None = None,
         uploader: SignedUrlUploader | None = None,
+        mock_exam_vision: VisionLlm | None = None,
     ) -> None:
         self.database = database
+        # v1.5 실기 모의고사 합격작 비교 (Gemini 멀티모달). 없으면 MOCK_EXAM_ANALYZE 작업을 처리할
+        # 수 없다
+        self.mock_exam_vision = mock_exam_vision
         # v1.3 AI 수정본 (OpenAI 이미지 수정). 없으면 IMAGE_REVISE 작업을 처리할 수 없다
         self.image_editor = image_editor
         # v1.3.1 결과 바로 저장 (요청 때 받은 Signed upload URL). 없으면 DB 임시 저장만
@@ -529,6 +534,7 @@ class JobRunner:
             AiJobType.GROWTH_REPORT: self._growth_report,
             AiJobType.PRACTICE_RECOMMEND: self._practice_recommend,
             AiJobType.IMAGE_REVISE: self._image_revise,
+            AiJobType.MOCK_EXAM_ANALYZE: self._mock_exam_analyze,
         }
         handler = handlers[job_type]
         try:
@@ -1384,6 +1390,53 @@ class JobRunner:
 
     def _estimated_call_cost(self) -> Decimal:
         return Decimal(str(self.settings.image_edit_estimated_cost_usd))
+
+    # ------------------------------------------------------------------ MOCK_EXAM_ANALYZE (v1.5)
+
+    async def _mock_exam_analyze(self, job_id: uuid.UUID) -> None:
+        """학생 최종 완성작 → 전처리·OpenCV → 공급자(v1.6 기본 OpenAI) 특징
+        → 같은 실기고사 합격작과 비교 → 글 피드백.
+
+        보내기 직전에 동의(MOCK_EXAM_COMPARISON)·기능 상태·사진 일치를 다시 확인한다.
+        """
+        from app.services.mock_exam_analysis import AnalysisError, StudentAnalysis
+
+        settings = self.settings
+        async with self._session() as session:
+            job = await session.get(AiProcessingJob, job_id)
+            assert job is not None
+            await self._check_ai_consent(
+                session, job.owner_id, AiConsentPurpose.MOCK_EXAM_COMPARISON
+            )
+            if not settings.mock_exam_analysis_active or self.mock_exam_vision is None:
+                raise JobFailure(
+                    "AI_DISABLED", "Mock exam analysis is not available", retryable=False
+                )
+            expires = job.source_url_expires_at
+            if expires is not None and expires <= clock.utc_now():
+                raise JobFailure(
+                    "SOURCE_URL_EXPIRED", "The photo link expired; request again", retryable=False
+                )
+            params = job.params or {}
+            attempt_id = uuid.UUID(params["attempt_id"])
+            photo_id = uuid.UUID(params["photo_id"])
+            expected_sha = params.get("photo_sha256")
+            source_url = job.source_url
+        image = await self._fetch_image(source_url, what="photo")
+        if expected_sha and hashlib.sha256(image).hexdigest() != expected_sha:
+            raise JobFailure("SOURCE_CHANGED", "The final photo changed", retryable=False)
+        try:
+            await StudentAnalysis(
+                self.database.session_factory, settings, self.mock_exam_vision
+            ).run(attempt_id, photo_id, image)
+        except AnalysisError as exc:
+            raise JobFailure(exc.code[:50], str(exc)[:200], retryable=exc.retryable) from None
+        async with self._session() as session:
+            job = await session.get(AiProcessingJob, job_id, with_for_update=True)
+            assert job is not None
+            self._finish(job, AiJobStatus.SUCCEEDED, clock.utc_now(), None, None)
+            await NotificationService(session).mock_exam_analysis_ready(job.owner_id, attempt_id)
+            await session.commit()
 
     async def _fetch_image(self, url: str | None, *, what: str) -> bytes:
         if not url:

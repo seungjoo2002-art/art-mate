@@ -1,0 +1,624 @@
+/* 실기 모의고사 화면 공용 (기존 카드·탭·버튼 토큰만 사용, 그라데이션·장식 없음) */
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-4) var(--gutter) var(--space-10);
+}
+
+.lead {
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  color: var(--color-text-sub);
+}
+
+.muted {
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  color: var(--color-text-sub);
+}
+
+.small {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.error {
+  font-size: var(--text-sm);
+  color: var(--color-danger);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.sectionHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.heading {
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-regular);
+}
+
+.more {
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--text-sm);
+  color: var(--color-text-sub);
+}
+
+/* ---------------------------------------------------------------- 대학 로고·이름 */
+
+.logo {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  color: var(--color-text-sub);
+  object-fit: contain;
+}
+
+img.logo {
+  background: var(--color-surface);
+}
+
+.uniHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.uniName {
+  font-size: var(--text-md);
+  font-weight: var(--weight-bold);
+  overflow-wrap: anywhere;
+}
+
+.uniSub {
+  font-size: var(--text-xs);
+  color: var(--color-text-sub);
+}
+
+.uniText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  color: var(--color-text-sub);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+
+.demo {
+  background: var(--color-primary-soft);
+  color: var(--color-primary-ink);
+}
+
+.ready {
+  background: var(--color-dark);
+  color: var(--color-surface);
+}
+
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+/* ---------------------------------------------------------------- 경향 */
+
+.trend {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.demoTag {
+  display: inline-flex;
+  margin-left: var(--space-2);
+  padding: 1px var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  vertical-align: middle;
+}
+
+.trendTags {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--color-primary-text);
+}
+
+.trendSummary,
+.trendNote {
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--color-text-sub);
+}
+
+/* ---------------------------------------------------------------- 목록 카드 */
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  color: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.item:hover {
+  border-color: var(--color-text-muted);
+}
+
+.item:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.itemRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.itemTitle {
+  font-size: var(--text-md);
+  font-weight: var(--weight-bold);
+}
+
+.itemMeta {
+  font-size: var(--text-sm);
+  color: var(--color-text-sub);
+}
+
+.selected {
+  border-color: var(--color-dark);
+  box-shadow: 0 0 0 1px var(--color-dark);
+}
+
+/* v1.5 데이터가 없는 학과·대학: 보이되 고를 수 없음 */
+.item:disabled,
+.item[aria-disabled='true'] {
+  cursor: default;
+  background: var(--color-surface-muted);
+  border-style: dashed;
+}
+
+.item:disabled:hover {
+  border-color: var(--color-border);
+}
+
+.item:disabled .itemTitle {
+  color: var(--color-text-sub);
+}
+
+.chips button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.preparing {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--color-text-sub);
+}
+
+/* v1.5 합격작 비교 분석 결과 (점수·그래프 없이 문단) */
+.feedbackBlock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.feedbackBlock h3 {
+  font-size: var(--text-md);
+  font-weight: var(--weight-bold);
+}
+
+.feedbackBlock p {
+  font-size: var(--text-sm);
+  line-height: 1.75;
+  color: var(--color-text);
+  white-space: pre-line;
+}
+
+.progress {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--color-text-sub);
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.sourceNote {
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+.empty {
+  padding: var(--space-6) var(--space-4);
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-lg);
+  font-size: var(--text-sm);
+  color: var(--color-text-sub);
+  text-align: center;
+}
+
+/* ---------------------------------------------------------------- 단계 선택 */
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.stepLabel {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  color: var(--color-text-sub);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* ---------------------------------------------------------------- 실기 문제 */
+
+.notice {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-primary-soft);
+  color: var(--color-primary-ink);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.problem {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.prompt {
+  font-size: var(--text-md);
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+
+.imageGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.imageGrid li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.imageButton {
+  aspect-ratio: 1;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+  cursor: zoom-in;
+}
+
+.imageButton img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fact dd {
+  margin: 0;
+}
+
+.fact {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.fact dt {
+  color: var(--color-text-sub);
+}
+
+.fact dd {
+  white-space: pre-wrap;
+}
+
+/* ---------------------------------------------------------------- 크게 보기 */
+
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: rgba(0, 0, 0, 0.9);
+}
+
+.lightboxImage {
+  max-width: 100%;
+  max-height: calc(100% - 80px);
+  object-fit: contain;
+}
+
+.lightboxCaption {
+  color: var(--color-text-on-dark);
+  font-size: var(--text-sm);
+}
+
+.lightboxClose {
+  position: absolute;
+  top: var(--space-4);
+  right: var(--space-4);
+  display: inline-flex;
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: rgba(255, 255, 255, 0.15);
+  color: var(--color-text-on-dark);
+  cursor: pointer;
+}
+
+/* ---------------------------------------------------------------- 응시 진행 */
+
+.clock {
+  font-size: 40px;
+  font-weight: var(--weight-bold);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.over {
+  color: var(--color-danger);
+}
+
+.clockCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.clockHead {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--text-sm);
+  color: var(--color-text-sub);
+}
+
+.bar {
+  display: block;
+  height: 6px;
+  margin-top: var(--space-2);
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: var(--color-surface-muted);
+}
+
+.bar span {
+  display: block;
+  height: 100%;
+  background: var(--color-primary);
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: var(--text-md);
+  font-weight: var(--weight-bold);
+  cursor: pointer;
+}
+
+.addPhoto {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 48px;
+  padding: var(--space-3);
+  border: 1px dashed var(--color-text-muted);
+  border-radius: var(--radius-lg);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--color-text-sub);
+  cursor: pointer;
+}
+
+.addPhoto[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.fileInput {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+.finalPick {
+  display: flex;
+  gap: var(--space-2);
+  overflow-x: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.finalPick button {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  padding: 0;
+  overflow: hidden;
+  border: 2px solid transparent;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+  cursor: pointer;
+}
+
+.finalPick button[aria-pressed='true'] {
+  border-color: var(--color-dark);
+}
+
+.finalPick img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain; /* 가로·세로 작품 모두 잘리지 않게 */
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.textActions {
+  display: flex;
+  gap: var(--space-5);
+}
+
+.textActions button {
+  padding: var(--space-1);
+  border: 0;
+  background: none;
+  font-size: var(--text-sm);
+  color: var(--color-text-sub);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.textActions .danger {
+  color: var(--color-danger);
+}
+
+/* ---------------------------------------------------------------- 제출 완료 */
+
+.finalImage {
+  width: 100%;
+  max-height: 420px;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-muted);
+  object-fit: contain;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.statValue {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+}
+
+.analysisList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-left: var(--space-5);
+  font-size: var(--text-sm);
+  color: var(--color-text-sub);
+}
+
+.buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+}
+
+@media (min-width: 768px) {
+  .imageGrid {
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  }
+}

@@ -34,7 +34,14 @@ import ProfileEditPage from '../features/auth/pages/ProfileEditPage'
 import SetupPage from '../features/auth/pages/SetupPage'
 import SignupPage from '../features/auth/pages/SignupPage'
 import NotificationsPage from '../features/notifications/pages/NotificationsPage'
+import AttemptPage from '../features/mockExams/pages/AttemptPage'
+import AttemptResultPage from '../features/mockExams/pages/AttemptResultPage'
+import ExamDetailPage from '../features/mockExams/pages/ExamDetailPage'
+import ExamSelectPage from '../features/mockExams/pages/ExamSelectPage'
+import MockExamHomePage from '../features/mockExams/pages/MockExamHomePage'
+import UniversitySelectPage from '../features/mockExams/pages/UniversitySelectPage'
 import NotFoundPage from '../pages/NotFoundPage'
+import PolicyPage from '../features/policy/PolicyPage'
 import ExamProgressPage from '../pages/exam/ExamProgressPage'
 import ExamResultPage from '../pages/exam/ExamResultPage'
 import UiPreviewPage from '../pages/UiPreviewPage'
@@ -73,6 +80,8 @@ export const router = createBrowserRouter([
   { path: '/auth/callback', element: <AuthCallbackPage /> },
   // 보호자(법정대리인) AI 전송 동의 확인 — 로그인 없이 학생이 보낸 링크로 (v0.9.6)
   { path: '/guardian-consent', element: <GuardianConsentPage /> },
+  // v1.6 개인정보 처리방침·AI 처리 안내 (로그인 없이)
+  { path: '/policy', element: <PolicyPage /> },
   // 기기 음성 인식 성능 측정 (로그인 불필요, 서버로 아무것도 보내지 않음)
   { path: '/tools/stt-bench', element: <SttBenchPage /> },
   { path: '/onboarding', element: <OnboardingPage /> },
@@ -139,6 +148,13 @@ export const router = createBrowserRouter([
           { path: '/growth/reports/:reportId', element: <GrowthReportPage /> },
           { path: '/growth/recommendations', element: <RecommendationsPage /> },
           { path: '/growth/recommendations/:recommendationId', element: <RecommendationPage /> },
+          // v1.4 실기 모의고사: 대학 → 학과·실기 그룹 → 학년도·전형·문제 → 응시 → 제출
+          { path: '/mock-exams', element: <MockExamHomePage /> },
+          { path: '/mock-exams/universities', element: <UniversitySelectPage /> },
+          { path: '/mock-exams/universities/:universityId', element: <ExamSelectPage /> },
+          { path: '/mock-exams/exams/:examId', element: <ExamDetailPage /> },
+          { path: '/mock-exams/attempts/:attemptId', element: <AttemptPage /> },
+          { path: '/mock-exams/attempts/:attemptId/result', element: <AttemptResultPage /> },
         ],
       },
     ],

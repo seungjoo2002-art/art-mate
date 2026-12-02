@@ -39,7 +39,9 @@ APP_TABLES = (
     "growth_reports, practice_recommendations, practice_recommendation_history, "
     "artwork_sharing_consents, shared_artwork_images, reference_artwork_reviews, "
     "reference_recommendations, community_posts, community_comments, community_likes, "
-    "community_bookmarks, community_reports, community_moderation_logs"
+    "community_bookmarks, community_reports, community_moderation_logs, "
+    # v1.4 실기 모의고사 카탈로그 (profiles를 참조하지 않아 따로 비운다, 하위 표는 CASCADE)
+    "universities, art_feature_taxonomy"
 )
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 

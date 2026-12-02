@@ -33,15 +33,15 @@ export default function PracticePage() {
             action="시작하기"
             cat={{ src: mascotTimer, side: 'corner' }}
           />
-          {/* 실기 모의고사: 기출·합격작 데이터(서버)가 아직 없어 구현 중 표시만 */}
+          {/* v1.4 실기 모의고사: 대학·실기 문제를 골라 응시하고 완성작 제출 (합격작 비교는 준비 중) */}
           <ModeCard
             small
-            soon
+            to="/mock-exams"
             paint="#6aaa82"
             icon={GraduationCap}
             title="실기 모의고사"
-            description="기출로 보고 합격작과 비교"
-            action="구현 중"
+            description="대학별 실기 문제로 응시"
+            action="시작하기"
             cat={{ src: mascotMockExam, side: 'corner' }}
           />
         </div>

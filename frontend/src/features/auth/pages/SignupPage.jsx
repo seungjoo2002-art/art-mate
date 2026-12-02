@@ -130,6 +130,9 @@ export default function SignupPage() {
             <Checkbox checked={form.agreed} onChange={update('agreed')}>
               서비스 이용약관과 개인정보 처리방침에 동의합니다.
             </Checkbox>
+            <Link to="/policy" className={styles.switch}>
+              개인정보 처리방침 · AI 처리 안내 보기
+            </Link>
             {errors.agreed && <p className={styles.formError}>{errors.agreed}</p>}
             {formError && <p className={styles.formError}>{formError}</p>}
 
