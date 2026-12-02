@@ -126,6 +126,16 @@ def with_moderation(settings: Settings, llm, vision):  # type: ignore[no-untyped
     )
 
 
+def with_image_moderation(settings: Settings, editor):  # type: ignore[no-untyped-def]
+    """v1.6.2 AI 수정본: 생성 전·후 이미지 Moderation."""
+    from app.integrations.ai.safety import ModeratedImageEditor, Moderator
+
+    key = settings.openai_api_key
+    if editor is None or key is None or not key.get_secret_value():
+        return editor
+    return ModeratedImageEditor(editor, Moderator(settings))
+
+
 async def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
     settings = get_settings()
@@ -150,6 +160,7 @@ async def main(argv: list[str] | None = None) -> None:
     image_editor = build_image_editor(settings)
     mock_vision = build_mock_exam_vision(settings)
     llm, mock_vision = with_moderation(settings, llm, mock_vision)
+    image_editor = with_image_moderation(settings, image_editor)
     job_types = (
         supported_job_types(
             settings,
@@ -212,6 +223,7 @@ async def main(argv: list[str] | None = None) -> None:
                 max_jobs=args.max_jobs,
                 max_seconds=args.max_seconds,
                 maintenance=not args.no_maintenance,
+                parallel=settings.worker_parallel_jobs,
             )
             # v0.9.6: 처리 한도에 닿았으면 남은 작업이 있을 수 있음 → 워크플로가 다음 실행을 요청
             if path := os.environ.get("GITHUB_OUTPUT"):

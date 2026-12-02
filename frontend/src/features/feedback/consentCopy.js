@@ -175,7 +175,7 @@ export function consentReasonMessage(reason) {
   if (reason === 'GUARDIAN_PENDING')
     return '보호자 확인을 기다리고 있어요. 보호자가 링크에서 확인하면 AI 정리를 쓸 수 있어요.'
   if (reason === 'TEEN_NOT_ENABLED')
-    return '만 18세 미만 학생의 AI 첨삭 정리는 아직 준비 중이에요. 녹음과 대본은 그대로 쓸 수 있어요.'
+    return '만 14~17세 학생의 외부 AI 기능은 보호자 본인 확인 절차를 준비 중이라 잠시 쉬고 있어요. 녹음과 대본은 그대로 쓸 수 있어요.'
   if (reason === 'UNDER_14_BLOCKED')
     return '만 14세 미만은 아직 AI 첨삭 정리를 쓸 수 없어요. 녹음과 대본은 그대로 쓸 수 있어요.'
   if (reason === 'PROVIDER_AGE_RESTRICTED')

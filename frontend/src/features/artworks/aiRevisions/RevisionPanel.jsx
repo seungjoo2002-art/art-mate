@@ -10,7 +10,7 @@ import styles from './RevisionPanel.module.css'
 
 const POLL_MS = 4000
 const BLOCKED = {
-  TEEN_NOT_ENABLED: '만 18세 미만 학생의 AI 수정본은 아직 준비 중이에요.',
+  TEEN_NOT_ENABLED: '만 14~17세 학생의 외부 AI 기능은 보호자 본인 확인 절차를 준비 중이라 잠시 쉬고 있어요.',
   UNDER_14_BLOCKED: '만 14세 미만은 아직 AI 수정본을 쓸 수 없어요.',
   GUARDIAN_PENDING: '보호자 확인을 기다리고 있어요. 보호자가 확인하면 만들 수 있어요.',
 }

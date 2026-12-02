@@ -145,3 +145,55 @@ async def test_openai_bodies_carry_safety_identifier() -> None:
     finally:
         current_user_key.reset(token)
     assert "safety_identifier" not in OpenAiClient(s)._body("s", "p", {"type": "object"})
+
+
+class _Editor:
+    model_name = "gpt-image-test"
+
+    def __init__(self) -> None:
+        self.called = 0
+
+    async def edit(self, *, images, prompt, size, user_key):  # type: ignore[no-untyped-def]
+        from app.integrations.ai.openai_image import ImageEditResult
+
+        self.called += 1
+        return ImageEditResult(b"out", "jpeg", 10, 5, 5, 20, self.model_name)
+
+
+async def test_image_editor_checks_before_and_after() -> None:
+    from app.integrations.ai.openai_image import EditImage, ImageEditError
+    from app.integrations.ai.safety import ModeratedImageEditor
+
+    img = [EditImage(b"in", "image/jpeg", "a.jpg")]
+    kw = {"images": img, "prompt": "명암을 강하게", "size": "1024x1024", "user_key": "u"}
+    # 통과: 입력 이미지·지시문·결과 이미지 세 번 검사
+    editor = _Editor()
+    seen: list[dict[str, Any]] = []
+    out = await ModeratedImageEditor(editor, _moderator([CLEAN, CLEAN, CLEAN], seen)).edit(**kw)
+    assert out.image == b"out" and editor.called == 1 and len(seen) == 3
+    # 입력 사진이 성적 분류 → 보내지 않음 (비용 없음)
+    editor = _Editor()
+    sexual = {"flagged": True, "categories": {"sexual": True}}
+    with pytest.raises(ImageEditError) as e:
+        await ModeratedImageEditor(editor, _moderator([sexual])).edit(**kw)
+    assert e.value.code == AI_CONTENT_FLAGGED and not e.value.called and editor.called == 0
+    # 결과 이미지가 걸리면 저장·표시하지 않음
+    editor = _Editor()
+    with pytest.raises(ImageEditError) as e:
+        await ModeratedImageEditor(editor, _moderator([CLEAN, CLEAN, sexual])).edit(**kw)
+    assert e.value.code == AI_CONTENT_FLAGGED and e.value.called and editor.called == 1
+    # 지시문에 자해 위험 → 중단
+    risk = {"flagged": True, "categories": {"self-harm": True}}
+    with pytest.raises(ImageEditError) as e:
+        await ModeratedImageEditor(_Editor(), _moderator([CLEAN, risk])).edit(**kw)
+    assert e.value.code == AI_SELF_HARM_RISK
+
+
+async def test_vision_moderates_same_image_once() -> None:
+    v = _Vision({"similarities": "좋아요"})
+    seen: list[dict[str, Any]] = []
+    wrapped = ModeratedVision(v, _moderator([CLEAN, CLEAN, CLEAN], seen))
+    for _ in range(2):
+        await wrapped.generate(model="m", system="s", prompt="p", images=[b"img"], schema={})
+    # 이미지 1회 + 출력 글 2회
+    assert [p["input"][0]["type"] for p in seen] == ["image_url", "text", "text"]

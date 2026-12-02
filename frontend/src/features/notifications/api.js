@@ -23,5 +23,6 @@ export function notificationLink(n) {
   if (n.ai_revision_id) return `/ai-revisions/${n.ai_revision_id}` // v1.3 AI 수정본 완성
   if (n.mock_exam_attempt_id) return `/mock-exams/attempts/${n.mock_exam_attempt_id}/result` // v1.6
   if (n.type === 'GOAL_CHECK') return '/my/edit'
+  if (n.type === 'AI_SAFETY_REPORT') return '/admin/ai-safety' // v1.6.2 운영자
   return null
 }

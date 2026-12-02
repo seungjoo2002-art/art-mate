@@ -1095,6 +1095,7 @@ async def analyze_student_image(
 
     실제 학생 분석(Worker)과 홀드아웃 검증(CLI)이 같은 함수를 쓴다.
     """
+    t0 = time.monotonic()
     prepared = imaging.prepare(image, max_side=settings.mock_exam_analysis_max_side)
     if not prepared.usable:
         raise AnalysisError("IMAGE_QUALITY", "The photo is too blurry or badly exposed")
@@ -1104,6 +1105,7 @@ async def analyze_student_image(
     del prepared
     keys = _taxonomy_keys(candidates)
     student_model = settings.mock_exam_model("student")
+    t1 = time.monotonic()
     parsed, resp1 = await ai.call(
         MockExamAiPurpose.STUDENT_FEATURES,
         model=student_model,
@@ -1171,6 +1173,7 @@ async def analyze_student_image(
         "student_subject_matter": parsed["subject_matter"],
     }
     allowed = set(keys)
+    t2 = time.monotonic()
     feedback, resp2 = await ai.call(
         MockExamAiPurpose.STUDENT_FEEDBACK,
         model=settings.mock_exam_model("feedback"),
@@ -1193,6 +1196,15 @@ async def analyze_student_image(
         "feedback": feedback,
         "latency_ms": resp1.latency_ms + resp2.latency_ms,
         "student_model": student_model,
+        # v1.6.2 단계별 소요 시간 (ms): 전처리·OpenCV / 특징 단계 전체(검사·기록 포함)
+        # ·그중 모델 응답 / 글 단계 전체·그중 모델 응답
+        "timings": {
+            "preprocess_ms": int((t1 - t0) * 1000),
+            "features_ms": int((t2 - t1) * 1000),
+            "features_api_ms": resp1.latency_ms,
+            "feedback_ms": int((time.monotonic() - t2) * 1000),
+            "feedback_api_ms": resp2.latency_ms,
+        },
     }
 
 
@@ -1315,6 +1327,7 @@ class StudentAnalysis:
         )
         values, reliability, parsed = r["values"], r["reliability"], r["parsed"]
         comparison, feedback, student_model = r["comparison"], r["feedback"], r["student_model"]
+        store_started = time.monotonic()
         now = clock.utc_now()
         async with self.sf() as s:
             row = await s.get(MockExamInternalAnalysis, analysis_id)
@@ -1357,4 +1370,12 @@ class StudentAnalysis:
             )
             s.add(fb)
             await s.commit()
-            return fb.id
+        logger.info(
+            "mock exam analysis timings",
+            extra={
+                "attempt_id": str(attempt_id),
+                **r.get("timings", {}),
+                "store_ms": int((time.monotonic() - store_started) * 1000),
+            },
+        )
+        return fb.id

@@ -188,6 +188,10 @@ class Settings(BaseSettings):
     # 만 14~17세에도 보호자 확인을 요구 (OpenAI 비즈니스 약관이 보호자 허락을 요구하는 것으로
     # 확인되면 true). 국내법상으로는 만 14세 이상 본인 동의 가능
     ai_teen_guardian_required: bool = False
+    # v1.6.2 운영자 확인: 보호자(법정대리인) 본인 확인 방식(예: 휴대폰 본인인증)이 갖춰져
+    # 법률 검토를 마침. false면 AI_TEENS_ENABLED가 켜져 있어도 만 14~17세 외부 AI 전송을 막는다
+    # (지금 보호자 링크는 받은 사람이 보호자인지 확인 못 함, docs/ai-provider-minors-v1.6.md §10)
+    ai_teen_guardian_identity_verified: bool = False
     # 만 14세 미만: 법정대리인 동의 확인 방법(시행령 제17조의2) 충족 + ZDR 승인 후에만 true
     ai_under14_enabled: bool = False
 
@@ -303,6 +307,9 @@ class Settings(BaseSettings):
     # 학생별 요청 한도 (비교 분석 요청 수, 실패한 요청 포함) — 남용·비용 방지
     mock_exam_user_daily_limit: int = Field(default=3, ge=0, le=100)
     mock_exam_user_monthly_limit: int = Field(default=30, ge=0, le=1000)
+    # v1.6.2 API 서버에서 바로 분석 (GitHub Actions 시작 대기 제거).
+    # 켜려면 API 서버에도 OPENAI_API_KEY 필요
+    mock_exam_inline_on_api: bool = False
     # 역할별 모델 ID (빈 값이면 공급자 기본)
     # openai: 특징=gpt-6.1-terra, 글=gpt-6-luna / gemini: GEMINI_MODEL
     mock_exam_accepted_model: str = Field(default="", pattern=r"^[a-z0-9.-]*$")
@@ -398,6 +405,8 @@ class Settings(BaseSettings):
     job_lease_seconds: int = Field(default=300, ge=30, le=3600)
     job_retry_base_seconds: int = Field(default=30, ge=1, le=3600)
     worker_poll_seconds: float = Field(default=5.0, gt=0, le=300)
+    # v1.6.2 일괄 실행에서 동시에 처리할 작업 수 (AI 호출 대기가 대부분 — 음성 변환은 항상 하나씩)
+    worker_parallel_jobs: int = Field(default=1, ge=1, le=4)
     # v0.9 Worker 정기 작업 간격 (음성 보관 기간 정리·미완료 과제 알림·목표 확인 알림)
     worker_maintenance_seconds: int = Field(default=3600, ge=60, le=86400)
 
@@ -605,6 +614,11 @@ class Settings(BaseSettings):
         if self.is_deployed and self.mock_exam_provider == "gemini":
             return False
         return self.mock_exam_analysis_enabled and not self.ai_terms_blocked
+
+    @property
+    def teen_ai_allowed(self) -> bool:
+        """만 14~17세 외부 AI: 운영자 허용 + 보호자 본인 확인 방식 확인 (v1.6.2)."""
+        return self.ai_teens_enabled and self.ai_teen_guardian_identity_verified
 
     @property
     def gemini_provider_blocked(self) -> bool:

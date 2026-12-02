@@ -28,6 +28,7 @@ const API_MESSAGES = {
   MOCK_EXAM_ANALYSIS_UNAVAILABLE: '이 실기고사는 합격작 비교 분석을 아직 준비 중이에요.',
   MOCK_EXAM_NOT_SUBMITTED: '완성작을 제출한 뒤에 합격작 비교 분석을 받을 수 있어요.',
   MOCK_EXAM_LIMIT_REACHED: '합격작 비교 분석 요청 한도(하루·한 달)에 도달했어요. 나중에 다시 시도해 주세요.',
+  GUARDIAN_SELF_CONFIRM: '학생 본인 계정으로는 보호자 확인을 할 수 없어요. 보호자가 직접 링크를 열어 주세요.',
   MOCK_EXAM_BUDGET_REACHED: '이번 달 AI 분석 운영 한도에 도달해 지금은 분석할 수 없어요. 다음 달에 다시 시도해 주세요.',
 
   // 작품 사진 (docs/frontend-integration-v0.4.md §7)
