@@ -323,7 +323,11 @@ class MockExamService:
                     f"%{needle}%", escape="\\"
                 )
             )
-        universities = list((await self.session.execute(stmt)).scalars())
+        # 가나다순은 Python에서 고정한다 (DB 콜레이션에 따라 한글 정렬이 달라짐).
+        # 완성형 한글 음절의 유니코드 순서 = 가나다순
+        universities = sorted(
+            (await self.session.execute(stmt)).scalars(), key=lambda u: (u.sort_order, u.name)
+        )
         ids = [u.id for u in universities]
         units = await self._units(ids)
         counts = await self._exam_counts([x.id for us in units.values() for x in us])
