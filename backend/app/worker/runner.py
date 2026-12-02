@@ -301,11 +301,6 @@ class JobRunner:
         """
         started = time.monotonic()
         stats = {"processed": 0, "expired_audio": 0, "notifications": 0}
-        if maintenance:
-            try:
-                stats.update(await self.maintenance())
-            except Exception:  # 정기 작업 실패가 큐 처리를 막지 않게
-                logger.exception("maintenance error")
         claimed = 0
 
         async def lane() -> None:
@@ -320,6 +315,12 @@ class JobRunner:
 
         # v1.6.2 AI 호출처럼 기다리는 시간이 대부분인 작업은 여러 줄로 동시에 (WORKER_PARALLEL_JOBS)
         await asyncio.gather(*(lane() for _ in range(max(1, parallel))))
+        # v1.6.2 정기 정리(만료 녹음·알림 점검, 운영 측정 약 11초)는 학생이 기다리는 작업 뒤에
+        if maintenance:
+            try:
+                stats.update(await self.maintenance())
+            except Exception:  # 정기 작업 실패가 큐 처리 결과를 바꾸지 않게
+                logger.exception("maintenance error")
         logger.info(
             "batch done",
             extra={**stats, "elapsed_ms": int((time.monotonic() - started) * 1000)},
