@@ -52,7 +52,7 @@ export default function ExamDetailPage() {
       <main className={styles.body}>
         <Card className={styles.section}>
           <span className={styles.uniHead}>
-            <UniversityLogo university={exam.university} size={40} />
+            <UniversityLogo university={exam.university} />
             <span className={styles.uniText}>
               <span className={styles.uniName}>{universityName(exam.university)}</span>
               <span className={styles.uniSub}>

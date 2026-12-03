@@ -9,7 +9,7 @@ import { universityLogoSrc } from '../universityLogos'
  * 대학 로고 (v1.6.3): 사용 승인된 로고만 표시, 없거나 못 불러오면 기본 대학 아이콘 (가짜 로고 없음).
  * 로고마다 여백이 달라 정사각 사본을 같은 크기 상자 안에 맞춘다 (찌그러뜨리지 않음, 원본 색 그대로).
  */
-export function UniversityLogo({ university, size = 36 }) {
+export function UniversityLogo({ university, size = 44 }) {
   const [failed, setFailed] = useState(false)
   const box = { width: size, height: size }
   const src = universityLogoSrc(university)
