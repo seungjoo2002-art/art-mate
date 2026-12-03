@@ -165,11 +165,12 @@ AI 없이 쓰는 기능(작품·사진·아카이브·글/음성 피드백·서�
 - 대학·학과·실기고사: JSON 카탈로그 → `uv run python -m scripts.mock_exam_catalog data/mock_exam/<file>.json [--dry-run]`
   (멱등 upsert, 삭제 없음, 숨김은 `is_active=false`). 형식·작성법: [mock-exam-data-guide.md](mock-exam-data-guide.md).
   실제 데이터가 없는 대학에 경향·문제를 만들지 않는다. 공식 모집요강으로 확인한 값만 `VERIFIED`.
-- **대학 로고**: 원본을 `campus-logo/`(Git 제외)에 넣고 `cd backend && uv run python -m scripts.prepare_university_logos ../campus-logo ../frontend/public/university-logos`
-  → 112px 정사각 사본. 매핑은 `frontend/src/features/mockExams/universityLogos.js` 한 곳(slug→파일·`rightsConfirmed`).
-  대학 UI는 상표·사용 승인 대상이라 승인 전에는 `rightsConfirmed: false` → 운영은 기본 대학 아이콘. 승인받으면 해당 대학만 true로
-  바꾸고 사본을 `frontend/public/university-logos/`에 커밋(이때 `.gitignore`에서 해당 파일 허용). 로컬 확인은
-  `VITE_UNIVERSITY_LOGO_PREVIEW=true`. 로고는 대학 식별용이며 제휴·인증 표현을 하지 않는다.
+- **대학 로고**: 원본은 `campus-logo/`(Git 제외), 112px 정사각 사본은 `frontend/public/university-logos/`(커밋됨). 사본 생성:
+  `cd backend && uv run python -m scripts.prepare_university_logos ../campus-logo ../frontend/public/university-logos`.
+  매핑은 `frontend/src/features/mockExams/universityLogos.js` 한 곳(slug→파일·`rightsConfirmed`). 2026-12-03 운영자 확인으로
+  **9개 대학 모두 사용 허락 → 운영 표시**(허락 문서는 운영자 보관). 새 대학은 허락을 받은 뒤에만 `rightsConfirmed: true`.
+  허락이 철회되면 해당 대학을 false로 바꾸고 사본을 지운다. 로고는 대학 식별용이며 제휴·인증으로 표현하지 않는다
+  (대학 선택 화면 하단 비제휴 고지).
 - 합격작 추가·분석: 이용 권한 확인 → 비공개 저장소(`backend/data/mock_exam/private/`, Git 제외)에 이미지·manifest →
   `scripts.mock_exam_analyze register/metrics/run-all --model gpt-6.1-terra --trend-model gpt-6-luna` (작품별 결과는
   분석 버전+모델로 캐시되어 **다시 호출하지 않음**, 후보 탐색·OpenCV 지표도 재사용). 운영 반영은 `scripts.mock_exam_transfer --model gpt-6.1-terra [--dry-run]`
@@ -189,7 +190,6 @@ AI 없이 쓰는 기능(작품·사진·아카이브·글/음성 피드백·서�
 - 만 14세 미만 가입 차단은 화면 확인(자기 신고)에 의존한다.
 - AI 결과를 상시 확인하는 운영자·신고 창구가 없다 (자동 차단·안내·학원 경유 문의로 대체). OpenAI Under-18 guidance의 모니터링·신고
   요건을 이유로 청소년 AI를 열지 않는 근거 중 하나다.
-- 대학 로고 사용 승인 미확인 → 운영 기본 아이콘.
 - 건국대 데이터는 글로컬캠퍼스 재현작 기준(공식 평가 기준 아님), 다른 8개 대학은 준비 중.
 
 ## 15. 관련 문서
