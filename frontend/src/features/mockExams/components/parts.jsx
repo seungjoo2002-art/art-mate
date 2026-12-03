@@ -102,6 +102,31 @@ export function ImageLightbox({ image, onClose }) {
   )
 }
 
+/** 긴 안내 문구: 첫 문장 한 줄 + '자세히'로 나머지 펼치기 (한 문장이면 그대로) */
+function FoldedNotice({ text }) {
+  const [open, setOpen] = useState(false)
+  const clean = text.replace(/^[※*\s]+/, '')
+  const cut = clean.search(/[.!?](\s|$)/)
+  const first = cut >= 0 ? clean.slice(0, cut + 1) : clean
+  const rest = clean.slice(first.length).trim()
+  return (
+    <p className={styles.sourceNote}>
+      {first}
+      {rest && open && ` ${rest}`}
+      {rest && (
+        <button
+          type="button"
+          className={styles.noticeToggle}
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+        >
+          {open ? '접기' : '자세히'}
+        </button>
+      )}
+    </p>
+  )
+}
+
 /** 주제물 사진 한 장: 비율 유지(contain), 못 불러오면 이름만 남김 */
 function MaterialFigure({ img, onZoom }) {
   const [failed, setFailed] = useState(false)
@@ -132,9 +157,11 @@ function MaterialFigure({ img, onZoom }) {
 
 /**
  * 실기 문제 내용 (상세 화면·응시 중 다시 보기 공용). 확인된 항목만 보여 줌.
+ * hideTime: 제한 시간을 위에서 이미 보여 줄 때 (문제 상세).
+ * showTitle=false: 바깥 카드가 이미 제목을 보여 줄 때 (응시 화면) 제목 반복 안 함.
  * 주제물은 가로 3열로 나란히 (모바일 포함), 누르면 이름과 함께 크게 보기. 안내 문구는 사진 아래.
  */
-export function ExamProblem({ exam, onZoom }) {
+export function ExamProblem({ exam, onZoom, showTitle = true, hideTime = false }) {
   const materials = exam.materials.map((m, i) => ({
     id: m.id,
     url: m.image_url,
@@ -145,13 +172,15 @@ export function ExamProblem({ exam, onZoom }) {
     ['출제 주제', exam.topic && !exam.prompt_text ? exam.topic : null],
     ['제시 소재', materials.length ? null : exam.materials_text],
     ['출제 조건', exam.conditions],
-    ['제한 시간', exam.time_limit_minutes ? formatLimit(exam.time_limit_minutes) : null],
+    ['제한 시간', !hideTime && exam.time_limit_minutes ? formatLimit(exam.time_limit_minutes) : null],
     ['사용 가능 재료', exam.allowed_materials],
     ['용지 규격', exam.paper_size],
   ].filter(([, v]) => v)
   return (
     <div className={styles.problem}>
-      {exam.topic && exam.prompt_text && <p className={styles.problemTitle}>{exam.topic}</p>}
+      {showTitle && exam.topic && exam.prompt_text && (
+        <p className={styles.problemTitle}>{exam.topic}</p>
+      )}
       {exam.prompt_text ? (
         <p className={styles.prompt}>{exam.prompt_text}</p>
       ) : (
@@ -176,7 +205,7 @@ export function ExamProblem({ exam, onZoom }) {
           ))}
         </ul>
       )}
-      {exam.student_notice && <p className={styles.sourceNote}>{exam.student_notice}</p>}
+      {exam.student_notice && <FoldedNotice text={exam.student_notice} />}
       {rows.length > 0 && (
         <dl className={styles.facts}>
           {rows.map(([k, v]) => (

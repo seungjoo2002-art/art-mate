@@ -8,9 +8,9 @@ import styles from './ReferenceGrid.module.css'
 /**
  * v1.1 작품 상세: 원본 제시물과 내 작품을 나란히 (휴대폰에서도 두 칸, 가로 스크롤 없음).
  * 원본이 여러 장이면 아래 썸네일로 고른다. 작품 사진은 대표 사진 → 없으면 가장 최근 사진.
- * AI 분석 결과는 v1.2부터 (여기서는 사진만 보여 줌)
+ * AI 분석 결과는 v1.2부터 (여기서는 사진만 보여 줌). hideHint: 원본이 없을 때 안내를 그리지 않음 (작품 상세는 정보 카드에 링크)
  */
-export default function ReferenceCompare({ artwork }) {
+export default function ReferenceCompare({ artwork, hideHint = false }) {
   const load = useCallback(() => listReferencePhotos(artwork.id), [artwork.id])
   const { data, error } = useAsync(load)
   const [selected, setSelected] = useState(0)
@@ -18,6 +18,7 @@ export default function ReferenceCompare({ artwork }) {
 
   const refs = data.items
   if (!refs.length) {
+    if (hideHint) return null
     return (
       <p className={styles.hint}>
         원본 제시물 사진을 올리면 내 작품과 나란히 비교할 수 있어요.{' '}

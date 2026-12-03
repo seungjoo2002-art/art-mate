@@ -2,13 +2,15 @@ import { useCallback, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import FullScreenStatus from '../../../components/layout/FullScreenStatus'
 import TopBar from '../../../components/layout/TopBar'
-import { Button, Card } from '../../../components/ui'
+import MascotCheer from '../../../components/mascot/MascotCheer'
+import { Button } from '../../../components/ui'
 import { useAsync } from '../../../hooks/useAsync'
 import { toErrorMessage } from '../../../utils/errorMessages'
 import { getExam, startAttempt } from '../api'
-import { ExamProblem, ImageLightbox, StatusBadge, UniversityLogo } from '../components/parts'
-import { UNIT_KIND_LABELS, examYearTrack, formatLimit, universityName } from '../view'
+import { ExamProblem, ImageLightbox, UniversityLogo } from '../components/parts'
+import { examYearTrack, formatLimit, universityName } from '../view'
 import styles from '../MockExam.module.css'
+import ui from './ExamDetailPage.module.css'
 
 /**
  * 실기 문제 상세 (/mock-exams/exams/:examId?department=). 시작 전에는 합격작 이미지·공통점 분석을
@@ -52,57 +54,47 @@ export default function ExamDetailPage() {
     <>
       <TopBar title="실기 문제" belowHeader />
       <main className={styles.body}>
-        <Card className={styles.section}>
-          <span className={styles.uniHead}>
-            <UniversityLogo university={exam.university} />
-            <span className={styles.uniText}>
-              <span className={styles.uniName}>{universityName(exam.university)}</span>
-              <span className={styles.uniSub}>
-                {exam.department
-                  ? exam.department.name
-                  : `${exam.unit.name} · ${UNIT_KIND_LABELS[exam.unit.kind]}`}
-              </span>
+        <div className={ui.uni}>
+          <span className={ui.logo}>
+            <UniversityLogo university={exam.university} size={44} />
+          </span>
+          <span className={ui.uniText}>
+            <span className={ui.uniName}>
+              {universityName(exam.university)} ·{' '}
+              {exam.department ? exam.department.name : exam.unit.name}
+            </span>
+            <span className={ui.uniSub}>
+              {[
+                examYearTrack(exam),
+                exam.time_limit_minutes ? formatLimit(exam.time_limit_minutes) : null,
+                exam.data_status === 'DEMO' ? '시연용 문제' : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
             </span>
           </span>
-          <span className={styles.itemMeta}>
-            {[
-              examYearTrack(exam),
-              exam.practical_type_label,
-              exam.time_limit_minutes ? `제한 시간 ${formatLimit(exam.time_limit_minutes)}` : null,
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          </span>
-          {exam.unit.departments.length > 0 && (
-            <span className={styles.small}>모집 학과: {exam.unit.departments.join(', ')}</span>
-          )}
-          <span className={styles.badges}>
-            <StatusBadge status={exam.data_status} />
-          </span>
-        </Card>
+        </div>
 
-        {exam.data_status === 'DEMO' && (
-          <p className={styles.notice} role="note">
-            화면 시연을 위한 임시 문제예요. 실제 대학의 기출 문제가 아니에요.
-          </p>
-        )}
-        {exam.data_status === 'UNVERIFIED' && (
-          <p className={styles.notice} role="note">
-            공식 모집요강으로 확인하기 전인 정보예요. 실제 시험과 다를 수 있어요.
-          </p>
-        )}
+        {/* 시험지: '문제' 꼬리표 · 큰 제목 · 문제 · 제시물 · 안내 한 줄 */}
+        <section className={ui.paper} aria-labelledby="paper-title">
+          <span className={ui.tag}>문제</span>
+          <h2 id="paper-title" className={ui.paperTitle}>
+            {exam.topic || exam.title}
+          </h2>
+          <ExamProblem exam={exam} onZoom={setZoom} showTitle={false} hideTime />
+          <ExamInfo exam={exam} />
+        </section>
 
-        {exam.department?.demo_mapping && (
-          <p className={styles.sourceNote}>
-            {exam.department.name}와(과) 이 실기고사의 연결은 기능 시연을 위한 임시 연결이에요.
-          </p>
-        )}
-
-        <Card className={styles.section}>
-          <h2 className={styles.heading}>실기 문제 · {exam.title}</h2>
-          <ExamProblem exam={exam} onZoom={setZoom} />
-          {exam.source_note && <p className={styles.small}>출처: {exam.source_note}</p>}
-        </Card>
+        <MascotCheer
+          pose="examday"
+          sub={
+            exam.time_limit_minutes
+              ? `시작하면 ${formatLimit(exam.time_limit_minutes)} 타이머가 켜져요`
+              : '시작하면 타이머가 켜져요'
+          }
+        >
+          준비됐나요? 시험 보러 가요!
+        </MascotCheer>
 
         <div className={styles.actions}>
           {startError && (
@@ -113,12 +105,46 @@ export default function ExamDetailPage() {
           <Button size="compact" withArrow onClick={start} disabled={busy}>
             {busy ? '준비 중…' : '실기고사 시작하기'}
           </Button>
-          <p className={styles.small}>
-            시작하면 타이머가 켜져요. 제한 시간이 지나도 작품을 올리고 제출할 수 있어요.
-          </p>
+          <p className={styles.small}>제한 시간이 지나도 작품을 올리고 제출할 수 있어요.</p>
         </div>
       </main>
       <ImageLightbox image={zoom} onClose={() => setZoom(null)} />
     </>
+  )
+}
+
+/** 시험 정보 더 보기: 데이터 상태 · 모집 학과 · 임시 연결 · 출처 (평소엔 접어 둠) */
+function ExamInfo({ exam }) {
+  const [open, setOpen] = useState(false)
+  const lines = [
+    exam.data_status === 'DEMO' &&
+      '화면 시연을 위한 임시 문제예요. 실제 대학의 기출 문제가 아니에요.',
+    exam.data_status === 'UNVERIFIED' &&
+      '공식 모집요강으로 확인하기 전인 정보라 실제 시험과 다를 수 있어요.',
+    exam.unit.departments.length > 0 &&
+      `같은 실기를 보는 학과: ${exam.unit.departments.join(', ')}`,
+    exam.department?.demo_mapping &&
+      `${exam.department.name}와(과) 이 실기고사의 연결은 기능 시연을 위한 임시 연결이에요.`,
+    exam.source_note && `출처: ${exam.source_note}`,
+  ].filter(Boolean)
+  if (!lines.length) return null
+  return (
+    <div className={ui.info}>
+      <button
+        type="button"
+        className={ui.infoToggle}
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        {open ? '시험 정보 접기' : '시험 정보 더 보기'}
+      </button>
+      {open && (
+        <ul className={ui.infoList}>
+          {lines.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }

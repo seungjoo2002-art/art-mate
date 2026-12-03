@@ -27,20 +27,36 @@ async function loadLinked(artworkId) {
 
 /**
  * 아카이브 작품 상세: 실기 모의고사로 만든 작품이면 응시 정보와 합격작 비교 분석 결과로 연결 (v1.5).
- * 모의고사 작품이 아니면 아무것도 그리지 않고 onResolved(false)로 알린다.
+ * 모의고사 작품이 아니면 children(기존 실기시험 모드 버튼 등)만 그린다. chip이면 작은 알약 한 줄.
  */
-export default function ArtworkMockExamCard({ artworkId, children }) {
+export default function ArtworkMockExamCard({ artworkId, children, chip = false }) {
   const load = useCallback(() => loadLinked(artworkId), [artworkId])
   const { data, error, loading } = useAsync(load)
   if (loading) return null
   if (error || data == null) return children ?? null // 기존 실기시험 모드 버튼 등
   const { attempt, comparison } = data
   const submitted = attempt.status === 'SUBMITTED'
+  const to = `/mock-exams/attempts/${attempt.id}${submitted ? '/result' : ''}`
+  // chip: 작품 상세 정보 카드 맨 위 작은 알약 한 줄 (실기 모의고사 · 대학 학과 · 학년도 전형 ›)
+  if (chip) {
+    return (
+      <Link to={to} className={styles.examChip}>
+        <span className={styles.examChipText}>
+          {[
+            '실기 모의고사',
+            universityName(attempt.university).replace(/학교/, ''),
+            attempt.department_name,
+            examYearTrack(attempt),
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </span>
+        <ChevronRight size={14} strokeWidth={2.6} aria-hidden />
+      </Link>
+    )
+  }
   return (
-    <Link
-      to={`/mock-exams/attempts/${attempt.id}${submitted ? '/result' : ''}`}
-      className={styles.item}
-    >
+    <Link to={to} className={styles.item}>
       <span className={styles.itemRow}>
         <span className={styles.itemTitle}>실기 모의고사</span>
         <ChevronRight size={18} aria-hidden />
