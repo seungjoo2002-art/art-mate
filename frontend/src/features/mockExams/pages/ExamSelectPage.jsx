@@ -20,10 +20,11 @@ import {
 import styles from '../MockExam.module.css'
 
 /**
- * 실기고사 선택 (/mock-exams/universities/:universityId?year=&dept=&track=) — v1.5 순서:
- * 학년도 → 학과 → 수시·정시 → 실기 문제. 학과는 각각 독립 선택지이고, 공통 실기를 보는 학과는
- * 백엔드가 같은 실기고사로 연결한다. 실기 문제가 하나뿐이면 전형을 고르는 즉시 문제 상세로 간다.
- * 통합 실기 대학은 학과 단계를 건너뛴다. 선택은 주소에 남아 뒤로 가기·새로고침에도 유지된다.
+ * 실기고사 선택 (/mock-exams/universities/:universityId?year=&dept=&track=) — 1. 학년도
+ * 2. 학과 및 전형 선택 (학과 카드 안 수시·정시 버튼). 학과는 각각 독립 선택지이고, 공통 실기를 보는
+ * 학과는 백엔드가 같은 실기고사로 연결한다. 전형 버튼을 누르면 대학·학년도·학과·전형이 정해져
+ * 실기 문제가 하나면 바로 상세로 가고, 여럿일 때만 3. 실기 문제를 고른다 (dept·track을 주소에 남김).
+ * 통합 실기 대학은 학과 없이 전형 버튼만 보인다.
  */
 export default function ExamSelectPage() {
   const { universityId } = useParams()
@@ -55,10 +56,13 @@ function ExamSelect({ selection }) {
   const department = unified
     ? null
     : (departments.find((d) => d.id === deptParam && d.available) ?? null)
-  const ready = year != null && (unified || department != null)
-  const tracks = ready ? tracksFor(selection, department?.id, year) : []
-  const track = tracks.find((t) => t.key === params.get('track') && t.available)?.key ?? null
-  const offering = track ? offeringFor(selection, department?.id, year, track) : null
+  const track = params.get('track')
+  // 같은 학년도·학과·전형에 실기 문제가 여럿일 때만 문제를 고르게 한다
+  const offering =
+    year != null && track && (unified || department)
+      ? offeringFor(selection, department?.id, year, track)
+      : null
+  const choosing = offering && offering.exams.length > 1 ? offering : null
 
   const set = (patch) => {
     const next = new URLSearchParams(params)
@@ -69,17 +73,26 @@ function ExamSelect({ selection }) {
     setParams(next, { replace: true })
   }
 
-  const examPath = (examId) =>
-    `/mock-exams/exams/${examId}${department ? `?department=${department.id}` : ''}`
+  const examPath = (examId, deptId) =>
+    `/mock-exams/exams/${examId}${deptId ? `?department=${deptId}` : ''}`
 
-  function chooseTrack(key) {
-    set({ track: key })
-    const off = offeringFor(selection, department?.id, year, key)
-    // 실기 문제가 하나뿐이면 불필요한 선택 단계를 건너뛴다 (뒤로 오면 목록이 보임)
-    if (off?.exams.length === 1) navigate(examPath(off.exams[0].id))
+  /** 학과 카드의 수시·정시 버튼: 대학·학년도·학과·전형이 정해지면 바로 실기 문제 상세로 */
+  function chooseTrack(deptId, key) {
+    const off = offeringFor(selection, deptId, year, key)
+    if (!off) return
+    if (off.exams.length === 1) {
+      navigate(examPath(off.exams[0].id, deptId))
+      return
+    }
+    set({ dept: deptId, track: key })
   }
 
-  const n = (i) => (unified ? i - 1 : i)
+  const trackCard = (deptId) => (
+    <TrackButtons
+      tracks={tracksFor(selection, deptId, year)}
+      onChoose={(key) => chooseTrack(deptId, key)}
+    />
+  )
 
   return (
     <>
@@ -117,21 +130,20 @@ function ExamSelect({ selection }) {
               </div>
             </section>
 
-            {year != null && !unified && (
+            {year != null && (
               <section className={styles.section} aria-labelledby="step-dept">
                 <h2 id="step-dept" className={styles.stepLabel}>
-                  2. 학과
+                  2. {unified ? '전형 선택' : '학과 및 전형 선택'}
                 </h2>
-                <ul className={styles.list} aria-label="학과 목록">
-                  {departments.map((d) => (
-                    <li key={d.id}>
-                      <button
-                        type="button"
-                        className={`${styles.item} ${d.id === department?.id ? styles.selected : ''}`}
-                        aria-pressed={d.id === department?.id}
-                        aria-disabled={!d.available}
-                        disabled={!d.available}
-                        onClick={() => set({ dept: d.id, track: null })}
+                {unified ? (
+                  <div className={styles.deptCard}>{trackCard(null)}</div>
+                ) : (
+                  <ul className={styles.list} aria-label="학과 목록">
+                    {departments.map((d) => (
+                      <li
+                        key={d.id}
+                        className={`${styles.deptCard} ${d.available ? '' : styles.deptCardOff}`}
+                        aria-disabled={!d.available || undefined}
                       >
                         <span className={styles.itemRow}>
                           <span className={styles.itemTitle}>{d.name}</span>
@@ -139,48 +151,28 @@ function ExamSelect({ selection }) {
                             <span className={styles.status}>실기고사 데이터 준비 중</span>
                           )}
                         </span>
-                        {d.available && <TrendText trend={d.trend} note={TREND_PREPARING} />}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                        {d.available && (
+                          <>
+                            <TrendText trend={d.trend} note={TREND_PREPARING} tagsOnly />
+                            {trackCard(d.id)}
+                          </>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </section>
             )}
 
-            {ready && (
-              <section className={styles.section} aria-labelledby="step-track">
-                <h2 id="step-track" className={styles.stepLabel}>
-                  {n(3)}. 수시 · 정시
-                </h2>
-                <div className={styles.chips} role="group" aria-labelledby="step-track">
-                  {tracks.map((t) => (
-                    <Chip
-                      key={t.key}
-                      selected={t.key === track}
-                      disabled={!t.available}
-                      onClick={() => chooseTrack(t.key)}
-                    >
-                      {t.available ? t.label : `${t.label} · 준비 중`}
-                    </Chip>
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {offering && (
+            {choosing && (
               <section className={styles.section} aria-labelledby="step-problem">
                 <h2 id="step-problem" className={styles.stepLabel}>
-                  {n(4)}. 실기 문제
+                  3. 실기 문제
                 </h2>
-                {offering.demo_mapping && (
-                  <p className={styles.small}>
-                    이 학과와 실기고사의 연결은 기능 시연을 위한 임시 연결이에요.
-                  </p>
-                )}
                 <ul className={styles.list}>
-                  {offering.exams.map((e) => (
+                  {choosing.exams.map((e) => (
                     <li key={e.id}>
-                      <Link to={examPath(e.id)} className={styles.item}>
+                      <Link to={examPath(e.id, department?.id)} className={styles.item}>
                         <span className={styles.itemRow}>
                           <span className={styles.itemTitle}>{e.title}</span>
                           <ChevronRight size={18} aria-hidden />
@@ -189,7 +181,9 @@ function ExamSelect({ selection }) {
                           {[
                             examYearTrack(e),
                             e.practical_type_label,
-                            e.time_limit_minutes ? `제한 ${formatLimit(e.time_limit_minutes)}` : null,
+                            e.time_limit_minutes
+                              ? `제한 ${formatLimit(e.time_limit_minutes)}`
+                              : null,
                           ]
                             .filter(Boolean)
                             .join(' · ')}
@@ -210,5 +204,31 @@ function ExamSelect({ selection }) {
         )}
       </main>
     </>
+  )
+}
+
+/** 학과 카드 안 [수시 >] [정시 · 준비 중]. 데이터가 없는 전형은 비활성(눌러도 이동하지 않음) */
+function TrackButtons({ tracks, onChoose }) {
+  return (
+    <div className={styles.trackButtons} role="group" aria-label="전형 선택">
+      {tracks.map((t) => (
+        <button
+          key={t.key}
+          type="button"
+          className={styles.trackButton}
+          disabled={!t.available}
+          onClick={() => t.available && onChoose(t.key)}
+        >
+          {t.available ? (
+            <>
+              {t.label}
+              <ChevronRight size={18} aria-hidden />
+            </>
+          ) : (
+            `${t.label} · 준비 중`
+          )}
+        </button>
+      ))}
+    </div>
   )
 }

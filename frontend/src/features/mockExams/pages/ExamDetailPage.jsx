@@ -7,12 +7,14 @@ import { useAsync } from '../../../hooks/useAsync'
 import { toErrorMessage } from '../../../utils/errorMessages'
 import { getExam, startAttempt } from '../api'
 import { ExamProblem, ImageLightbox, StatusBadge, UniversityLogo } from '../components/parts'
-import { UNIT_KIND_LABELS, examYearTrack, universityName } from '../view'
+import { UNIT_KIND_LABELS, examYearTrack, formatLimit, universityName } from '../view'
 import styles from '../MockExam.module.css'
 
 /**
  * 실기 문제 상세 (/mock-exams/exams/:examId?department=). 시작 전에는 합격작 이미지·공통점 분석을
  * 보여 주지 않는다. v1.5: 고른 학과를 함께 보여 주고 응시 기록에 남긴다.
+ * 상단: 로고·대학·학과·학년도·전형·제한 시간 / 본문: 문제·주제물 3장(크게 보기)·안내 / 하단: 시작하기.
+ * 타이머는 '실기고사 시작하기'를 눌러 응시가 만들어질 때부터 잰다.
  */
 export default function ExamDetailPage() {
   const { examId } = useParams()
@@ -62,9 +64,14 @@ export default function ExamDetailPage() {
               </span>
             </span>
           </span>
-          <span className={styles.itemTitle}>{exam.title}</span>
           <span className={styles.itemMeta}>
-            {[examYearTrack(exam), exam.practical_type_label].filter(Boolean).join(' · ')}
+            {[
+              examYearTrack(exam),
+              exam.practical_type_label,
+              exam.time_limit_minutes ? `제한 시간 ${formatLimit(exam.time_limit_minutes)}` : null,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
           </span>
           {exam.unit.departments.length > 0 && (
             <span className={styles.small}>모집 학과: {exam.unit.departments.join(', ')}</span>
@@ -85,19 +92,14 @@ export default function ExamDetailPage() {
           </p>
         )}
 
-        {(exam.student_notice || exam.department?.demo_mapping) && (
-          <div className={styles.section}>
-            {exam.student_notice && <p className={styles.sourceNote}>{exam.student_notice}</p>}
-            {exam.department?.demo_mapping && (
-              <p className={styles.sourceNote}>
-                {exam.department.name}와(과) 이 실기고사의 연결은 기능 시연을 위한 임시 연결이에요.
-              </p>
-            )}
-          </div>
+        {exam.department?.demo_mapping && (
+          <p className={styles.sourceNote}>
+            {exam.department.name}와(과) 이 실기고사의 연결은 기능 시연을 위한 임시 연결이에요.
+          </p>
         )}
 
         <Card className={styles.section}>
-          <h2 className={styles.heading}>실기 문제</h2>
+          <h2 className={styles.heading}>실기 문제 · {exam.title}</h2>
           <ExamProblem exam={exam} onZoom={setZoom} />
           {exam.source_note && <p className={styles.small}>출처: {exam.source_note}</p>}
         </Card>
@@ -109,7 +111,7 @@ export default function ExamDetailPage() {
             </p>
           )}
           <Button size="compact" withArrow onClick={start} disabled={busy}>
-            {busy ? '준비 중…' : '실기고사 시작'}
+            {busy ? '준비 중…' : '실기고사 시작하기'}
           </Button>
           <p className={styles.small}>
             시작하면 타이머가 켜져요. 제한 시간이 지나도 작품을 올리고 제출할 수 있어요.

@@ -1,7 +1,7 @@
 """v1.5 실기 모의고사 로컬 전체 스택 E2E (실제 API + 로컬 PostgreSQL + 실제 브라우저).
 
-흐름: 9개 대학(가나다순·시연용 경향·준비 중 대학) → 건국대 → 학년도 → 학과(11개, 준비 중 7개) →
-수시(정시 준비 중) → 문제 상세(글로컬 출처) → 시작 → 업로드 → 제출 → 동의 → 합격작 비교 분석 →
+흐름: 9개 대학(가나다순·시연용 경향·준비 중 대학) → 건국대 → 학년도 → 학과 카드 안 [수시](정시 준비 중) →
+문제 상세(학년도별 문제·주제물 3장·확대, 글로컬 출처) → 시작(진행 중 문제·주제물 확대, 타이머 유지) → 업로드 → 제출 → 동의 → 합격작 비교 분석 →
 결과(세 영역, 수치 없음) → 새로고침 유지 → 아카이브 연결 → 기존 화면 회귀 → 다른 학생 차단.
 Worker는 /__e2e/drain. 서버가 FakeVision이면 가짜 분석, E2E_REAL_AI=1이면 실제 OpenAI (v1.6).
 
@@ -185,6 +185,17 @@ def wait_photos(page, label, n, timeout=20000):
 NINE = ["건국대학교", "경희대학교", "국민대학교", "단국대학교(죽전)", "서울과학기술대학교",
         "서울대학교", "숙명여자대학교", "이화여자대학교", "중앙대학교"]
 GROUP = ["산업디자인학과", "실내디자인학과", "패션디자인학과", "조형예술학과"]
+# 학년도별 실기 문제 (재현 자료) — 서로 뒤바뀌지 않았는지 확인
+PROBLEMS = {
+    2025: {"prompt": "제시된 이미지를 활용하여 비대칭과 확장을 표현하시오.",
+           "names": ["락킹플라이어", "당근", "삽"],
+           "files": ["2025/locking-pliers.webp", "2025/carrot.webp", "2025/shovel.webp"],
+           "notice": "실제 출제된 이미지와 다를 수 있습니다."},
+    2024: {"prompt": "제시된 이미지를 활용하여 회전과 확산을 표현하시오.",
+           "names": ["참외", "손톱깎이", "투명 디스펜서"],
+           "files": ["2024/oriental-melon.webp", "2024/nail-clipper.webp", "2024/transparent-dispenser.webp"],
+           "notice": "실제 제공된 이미지와 차이가 있을 수 있습니다."},
+}
 # 실제 분석 시연용 '학생 작품 자리' 이미지 (학년도별). 실제 학생 작품이 아니라, 응시한 실기고사의 기준에
 # 들어 있지 않은 다른 학년도 합격작을 쓴다 (예: 2024 응시 → 2025 합격작). 없으면 그린 그림
 STUDENT_IMAGES = {y: os.environ.get(f"E2E_STUDENT_IMAGE_{y}") for y in (2024, 2025)}
@@ -248,30 +259,78 @@ def flow(browser, mobile, dept, year):
     page.wait_for_selector("ul[aria-label='학과 목록'] li")
     depts = page.locator("ul[aria-label='학과 목록'] > li")
     check(f"{tag} 학과 선택지 11개", depts.count() == 11, str(depts.count()))
-    disabled = page.locator("ul[aria-label='학과 목록'] button:disabled").count()
-    expected_disabled = 7 if year == 2024 else 7
+    disabled = page.locator("ul[aria-label='학과 목록'] > li[aria-disabled='true']").count()
+    expected_disabled = 7
     check(f"{tag} 데이터 없는 학과는 '준비 중'(선택 불가)", disabled == expected_disabled, str(disabled))
+    gray = "반복적으로 관찰됩니다"
+    check(f"{tag} 학과 카드에 회색 설명 문구 없음 (경향 키워드만)",
+          gray not in depts.nth(0).inner_text() and gray not in page.locator("ul[aria-label='학과 목록']").inner_text())
+    check(f"{tag} 기존 3번 수시·정시·4번 실기 문제 영역 없음",
+          "수시 · 정시" not in text(page) and "4. 실기 문제" not in text(page))
+    card = depts.filter(has_text=dept).first
+    early = card.get_by_role("button", name=re.compile("^수시"))
+    regular = card.get_by_role("button", name=re.compile("정시"))
+    check(f"{tag} 학과 카드 안 [수시 >] [정시 · 준비 중]", early.count() == 1 and regular.count() == 1)
+    check(f"{tag} 정시는 준비 중 (비활성)", regular.is_disabled() and "준비 중" in regular.inner_text())
+    rb, eb = regular.bounding_box(), early.bounding_box()
+    check(f"{tag} 전형 버튼 가로 배치·터치 크기 44px 이상",
+          abs(rb["y"] - eb["y"]) < 2 and eb["height"] >= 44 and abs(rb["width"] - eb["width"]) < 4,
+          f"{eb} {rb}")
+    url_before = page.url
+    regular.click(force=True)
+    page.wait_for_timeout(500)
+    check(f"{tag} 정시를 눌러도 이동하지 않음", page.url == url_before)
+    check(f"{tag} 학과·전형 화면 가로 스크롤 없음", not hscroll(page))
     shot(page, f"{tag}-05-department")
-    page.get_by_role("button", name=re.compile(dept)).click()
-    page.wait_for_selector("text=수시 · 정시")
-    regular = page.get_by_role("button", name=re.compile("정시"))
-    check(f"{tag} 정시는 준비 중 (선택 불가)", regular.is_disabled())
-    shot(page, f"{tag}-06-track")
-    page.get_by_role("button", name="수시", exact=True).click()
+    early.click()
     page.wait_for_url(re.compile(r".*/mock-exams/exams/[0-9a-f-]+\?department=.*"))
-    page.wait_for_selector("text=실기고사 시작")
+    page.wait_for_selector("text=실기고사 시작하기")
     body = text(page)
-    check(f"{tag} 문제 1개 → 바로 문제 상세, 고른 학과 표시", dept in body)
+    check(f"{tag} 수시 → 바로 문제 상세, 고른 학과 표시", dept in body)
+    check(f"{tag} 상세 상단: 학년도·수시·제한 시간 4시간",
+          f"{year}학년도 수시" in body and "제한 시간 4시간" in body)
+    p_expect = PROBLEMS[year]
+    check(f"{tag} {year} 문제 문구", p_expect["prompt"] in body, body[:200])
+    figs = page.locator("ul[aria-label='주제물'] > li")
+    names = [figs.nth(i).inner_text().strip() for i in range(figs.count())]
+    check(f"{tag} {year} 주제물 3개·이름 순서", names == p_expect["names"], str(names))
+    page.wait_for_function(
+        "() => [...document.querySelectorAll(\"ul[aria-label='주제물'] img\")].every(i => i.complete && i.naturalWidth > 0)")
+    srcs = page.eval_on_selector_all("ul[aria-label='주제물'] img", "els => els.map(e => e.src.split('/').slice(-2).join('/'))")
+    check(f"{tag} {year} 주제물 이미지-이름 매칭", srcs == p_expect["files"], str(srcs))
+    tops = page.eval_on_selector_all("ul[aria-label='주제물'] > li", "els => els.map(e => Math.round(e.getBoundingClientRect().top))")
+    check(f"{tag} 주제물 3장 한 줄", len(set(tops)) == 1, str(tops))
+    boxes = page.eval_on_selector_all(
+        "ul[aria-label='주제물'] button", "els => els.map(e => [Math.round(e.offsetWidth), Math.round(e.offsetHeight)])")
+    check(f"{tag} 주제물 칸 크기 통일 (정사각)", len({tuple(b) for b in boxes}) == 1 and boxes[0][0] == boxes[0][1], str(boxes))
+    check(f"{tag} 재현 자료 안내", p_expect["notice"] in body)
     check(f"{tag} 글로컬캠퍼스 출처 안내", "글로컬캠퍼스" in body)
     check(f"{tag} 상세: 합격작 이미지 비노출", page.locator("img[alt*='합격작']").count() == 0)
+    check(f"{tag} 시작 전 타이머 없음", page.locator("[role=timer]").count() == 0)
     shot(page, f"{tag}-07-exam-detail")
+    figs.nth(1).get_by_role("button").click()
+    page.wait_for_selector("[role=dialog]")
+    check(f"{tag} 주제물 확대: 이름 표시", p_expect["names"][1] in page.locator("[role=dialog]").inner_text())
+    shot(page, f"{tag}-07b-zoom")
+    page.keyboard.press("Escape")
 
     # 3) 시작 → 업로드 → 제출
-    page.get_by_role("button", name="실기고사 시작").click()
+    page.get_by_role("button", name="실기고사 시작하기").click()
     page.wait_for_url(re.compile(r".*/mock-exams/attempts/[0-9a-f-]+$"))
     page.wait_for_selector("[role=timer]")
     attempt_id = page.url.rsplit("/", 1)[1]
     check(f"{tag} 진행 화면에 고른 학과", dept in text(page))
+    body = text(page)
+    check(f"{tag} 진행 중 문제 문구·주제물 이름", p_expect["prompt"] in body and all(n in body for n in p_expect["names"]))
+    page.locator("ul[aria-label='주제물'] > li").nth(2).get_by_role("button").click()
+    page.wait_for_selector("[role=dialog]")
+    t1 = page.locator("[role=timer]").inner_text()
+    page.wait_for_timeout(2200)
+    check(f"{tag} 진행 중 확대: 이름 표시", p_expect["names"][2] in page.locator("[role=dialog]").inner_text())
+    shot(page, f"{tag}-08b-attempt-zoom")
+    page.keyboard.press("Escape")
+    t2 = page.locator("[role=timer]").inner_text()
+    check(f"{tag} 확대 중에도 타이머 계속 (초기화·종료 없음)", t1 != t2 and "/result" not in page.url, f"{t1} → {t2}")
     shot(page, f"{tag}-08-attempt")
     page.get_by_label("완성 사진 올리기").set_input_files([student_file(f"{tag}-final", year)])
     wait_photos(page, "완성 단계 사진", 1, timeout=30000)
