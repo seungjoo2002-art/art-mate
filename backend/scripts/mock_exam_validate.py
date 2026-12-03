@@ -121,8 +121,13 @@ def _year(report: Report, where: str, value: Any, *, nullable: bool = False) -> 
 
 
 def _url(report: Report, where: str, value: Any) -> None:
-    if value is not None and not (isinstance(value, str) and value.startswith("https://")):
-        report.error(where, "이미지 주소는 https:// 로 시작해야 함")
+    """https:// 주소 또는 같은 사이트 정적 파일 경로 (/로 시작, //·.. 없음: 프론트 public/ 아래)"""
+    ok = isinstance(value, str) and (
+        value.startswith("https://")
+        or (value.startswith("/") and not value.startswith("//") and ".." not in value)
+    )
+    if value is not None and not ok:
+        report.error(where, "이미지 주소는 https:// 또는 /로 시작하는 사이트 경로여야 함")
 
 
 def _trend(report: Report, where: str, trend: Any) -> None:

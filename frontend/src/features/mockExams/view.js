@@ -115,9 +115,9 @@ export function departmentsForYear(selection, year) {
   }))
 }
 
-/** 수시·정시 칩: 둘 다 보여 주고 데이터가 없는 전형은 준비 중(선택 불가) */
+/** 학과 카드의 수시·정시 버튼: 둘 다 보여 주고 데이터가 없는 전형은 준비 중(선택 불가) */
 export function tracksFor(selection, departmentId, year) {
-  return selection.tracks.map((t) => ({
+  return TRACK_ORDER.map((t) => ({
     key: t,
     label: TRACK_LABELS[t],
     available: Boolean(offeringFor(selection, departmentId, year, t)),

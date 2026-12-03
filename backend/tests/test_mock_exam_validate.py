@@ -48,7 +48,7 @@ def filled_catalog() -> dict[str, Any]:
 
 
 def test_current_data_files_are_valid() -> None:
-    for name in ("universities", "demo", "test_only"):
+    for name in ("universities", "demo", "test_only", "real/konkuk"):
         report = validate_catalog(_load(DATA / f"{name}.json"), name=name)
         assert report.errors == [], report.errors
     warnings = validate_catalog(_load(DATA / "test_only.json")).warnings
@@ -79,6 +79,7 @@ def test_catalog_errors_are_reported() -> None:
     b_dept["exams"].append(copy.deepcopy(exam))
     b_group["trend"]["summary"] = "합격작 80%가 보색 대비"
     b_konkuk["logo_url"] = "https://example.invalid/logo.png"
+    b_exam["problem_image_url"] = "//example.invalid/problem.png"  # 다른 사이트(프로토콜 상대 주소)
     b_konkuk["units"].append({"name": "새 단위", "departments": ["학과"]})
     b_other = bad["universities"][1]
     b_other["units"].append({"name": "추가 단위", "kind": "DEPARTMENT"})
@@ -101,6 +102,7 @@ def test_catalog_errors_are_reported() -> None:
         "UNIFIED(통합 실기) 단위가 있으면",
         "first_year가 last_year보다 큼",
         "학과 '공예학과'가 두 번",
+        "사이트 경로여야 함",
     ):
         assert expected in errors, expected
 

@@ -2,3 +2,6 @@
 campus-logo/
 # 로컬 E2E·운영 점검 결과물 (스크린샷·토큰)
 e2e-out/
+
+# 실기 문제 원본 이미지 (사용자 제공 재현 자료, 공개 배포 권한 미확인). 크롭 사본만 frontend/public/mock-exam-materials/ 에 커밋
+건국대 20?? 실기문제.*

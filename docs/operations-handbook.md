@@ -171,6 +171,12 @@ AI 없이 쓰는 기능(작품·사진·아카이브·글/음성 피드백·서�
   **9개 대학 모두 사용 허락 → 운영 표시**(허락 문서는 운영자 보관). 새 대학은 허락을 받은 뒤에만 `rightsConfirmed: true`.
   허락이 철회되면 해당 대학을 false로 바꾸고 사본을 지운다. 로고는 대학 식별용이며 제휴·인증으로 표현하지 않는다
   (대학 선택 화면 하단 비제휴 고지).
+- **실기 문제·주제물 이미지 (건국대 2024·2025 수시 공통 실기)**: 문제 문구·주제물은 `data/mock_exam/real/konkuk.json`.
+  주제물 6장은 사용자 제공 재현 이미지 `건국대 2024 실기문제.png`·`건국대 2025 실기문제.jfif`(저장소 루트, Git 제외,
+  백업 `artmate-backups/prod-before-exam-problems-20261203/`)에서 `scripts/crop_exam_materials.py`로 직접 크롭한 사본
+  (`frontend/public/mock-exam-materials/konkuk/<학년도>/`, Vercel 제공, DB에는 `/mock-exam-materials/...` 경로).
+  **재현 자료**(원 출처 미기재, 대학 공식 출제 원본 아님, 공개 배포 권한 미확인)라 `data_status`는 UNVERIFIED 그대로,
+  학과 연결(`mapping_status`)도 바꾸지 않았다. 권한 문제가 생기면 JSON의 `materials`를 비우고 다시 가져온 뒤 사본을 지운다.
 - 합격작 추가·분석: 이용 권한 확인 → 비공개 저장소(`backend/data/mock_exam/private/`, Git 제외)에 이미지·manifest →
   `scripts.mock_exam_analyze register/metrics/run-all --model gpt-6.1-terra --trend-model gpt-6-luna` (작품별 결과는
   분석 버전+모델로 캐시되어 **다시 호출하지 않음**, 후보 탐색·OpenCV 지표도 재사용). 운영 반영은 `scripts.mock_exam_transfer --model gpt-6.1-terra [--dry-run]`

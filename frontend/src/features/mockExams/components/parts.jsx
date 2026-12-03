@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { School, X } from 'lucide-react'
+import { ImageOff, School, X } from 'lucide-react'
 import { dataStatusBadge, formatLimit, universityTrend } from '../view'
 import styles from '../MockExam.module.css'
 import { universityLogoSrc } from '../universityLogos'
@@ -47,7 +47,7 @@ export function StatusBadge({ status }) {
  * 합격작 경향: 태그 · 태그 + 한두 문장 (수치·그래프 없음).
  * v1.5: 시연용 예시 문구는 작은 '시연용 예시' 표시, 실제 분석은 근거(예: 글로컬캠퍼스 수시 합격작 기준)
  */
-export function TrendText({ trend, note, showBasis = false }) {
+export function TrendText({ trend, note, showBasis = false, tagsOnly = false }) {
   if (!trend) return <p className={styles.trendNote}>{note}</p>
   return (
     <div className={styles.trend}>
@@ -57,7 +57,7 @@ export function TrendText({ trend, note, showBasis = false }) {
           {trend.is_demo && <span className={styles.demoTag}>시연용 예시</span>}
         </p>
       )}
-      {trend.summary && <p className={styles.trendSummary}>{trend.summary}</p>}
+      {!tagsOnly && trend.summary && <p className={styles.trendSummary}>{trend.summary}</p>}
       {showBasis && trend.basis && !trend.is_demo && (
         <p className={styles.sourceNote}>{trend.basis} 기준</p>
       )}
@@ -102,51 +102,81 @@ export function ImageLightbox({ image, onClose }) {
   )
 }
 
-/** 실기 문제 내용 (상세 화면·응시 중 다시 보기 공용). 확인된 항목만 보여 줌 */
+/** 주제물 사진 한 장: 비율 유지(contain), 못 불러오면 이름만 남김 */
+function MaterialFigure({ img, onZoom }) {
+  const [failed, setFailed] = useState(false)
+  return (
+    <li className={styles.material}>
+      {failed ? (
+        <span
+          className={styles.materialBox}
+          role="img"
+          aria-label={`${img.alt} (이미지를 불러오지 못했어요)`}
+        >
+          <ImageOff size={22} aria-hidden />
+        </span>
+      ) : (
+        <button
+          type="button"
+          className={styles.materialBox}
+          onClick={() => onZoom(img)}
+          aria-label={`${img.alt} 크게 보기`}
+        >
+          <img src={img.url} alt={img.alt} loading="lazy" onError={() => setFailed(true)} />
+        </button>
+      )}
+      {img.caption && <span className={styles.materialName}>{img.caption}</span>}
+    </li>
+  )
+}
+
+/**
+ * 실기 문제 내용 (상세 화면·응시 중 다시 보기 공용). 확인된 항목만 보여 줌.
+ * 주제물은 가로 3열로 나란히 (모바일 포함), 누르면 이름과 함께 크게 보기. 안내 문구는 사진 아래.
+ */
 export function ExamProblem({ exam, onZoom }) {
+  const materials = exam.materials.map((m, i) => ({
+    id: m.id,
+    url: m.image_url,
+    alt: m.caption || `주제물 이미지 ${i + 1}`,
+    caption: m.caption,
+  }))
   const rows = [
-    ['출제 주제', exam.topic],
-    ['제시 소재', exam.materials_text],
+    ['출제 주제', exam.topic && !exam.prompt_text ? exam.topic : null],
+    ['제시 소재', materials.length ? null : exam.materials_text],
     ['출제 조건', exam.conditions],
     ['제한 시간', exam.time_limit_minutes ? formatLimit(exam.time_limit_minutes) : null],
     ['사용 가능 재료', exam.allowed_materials],
     ['용지 규격', exam.paper_size],
   ].filter(([, v]) => v)
-  const images = [
-    ...(exam.problem_image_url
-      ? [{ id: 'problem', url: exam.problem_image_url, alt: '실기 문제 이미지', caption: null }]
-      : []),
-    ...exam.materials.map((m, i) => ({
-      id: m.id,
-      url: m.image_url,
-      alt: m.caption || `제시 소재 이미지 ${i + 1}`,
-      caption: m.caption,
-    })),
-  ]
   return (
     <div className={styles.problem}>
+      {exam.topic && exam.prompt_text && <p className={styles.problemTitle}>{exam.topic}</p>}
       {exam.prompt_text ? (
         <p className={styles.prompt}>{exam.prompt_text}</p>
       ) : (
         <p className={styles.muted}>실기 문제 원문이 아직 등록되지 않았어요.</p>
       )}
-      {images.length > 0 && (
-        <ul className={styles.imageGrid}>
-          {images.map((img) => (
-            <li key={img.id}>
-              <button
-                type="button"
-                className={styles.imageButton}
-                onClick={() => onZoom(img)}
-                aria-label={`${img.alt} 크게 보기`}
-              >
-                <img src={img.url} alt={img.alt} loading="lazy" />
-              </button>
-              {img.caption && <span className={styles.small}>{img.caption}</span>}
-            </li>
+      {exam.problem_image_url && (
+        <button
+          type="button"
+          className={styles.imageButton}
+          onClick={() =>
+            onZoom({ url: exam.problem_image_url, alt: '실기 문제 이미지', caption: null })
+          }
+          aria-label="실기 문제 이미지 크게 보기"
+        >
+          <img src={exam.problem_image_url} alt="실기 문제 이미지" loading="lazy" />
+        </button>
+      )}
+      {materials.length > 0 && (
+        <ul className={styles.materials} aria-label="주제물">
+          {materials.map((img) => (
+            <MaterialFigure key={img.id} img={img} onZoom={onZoom} />
           ))}
         </ul>
       )}
+      {exam.student_notice && <p className={styles.sourceNote}>{exam.student_notice}</p>}
       {rows.length > 0 && (
         <dl className={styles.facts}>
           {rows.map(([k, v]) => (
