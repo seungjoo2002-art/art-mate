@@ -238,9 +238,24 @@ async def test_selection_years_departments_and_shared_exam(  # type: ignore[no-u
     assert by[(ids["조형예술학과"], 2025, "EARLY")]["demo_mapping"] is False
     assert by[(ids["실내디자인학과"], 2024, "EARLY")]["demo_mapping"] is False
     card = by[(ids["산업디자인학과"], 2024, "EARLY")]["exams"][0]
-    # 고사 시간 4시간은 글로컬캠퍼스 입학처 공지로 확인 (v1.6), 문제 원문은 미공개 → 비워 둠
+    # 고사 시간 4시간은 글로컬캠퍼스 입학처 공지로 확인 (v1.6). 문제·주제물은 재현 자료로 등록
     assert "글로컬캠퍼스" in card["student_notice"] and card["time_limit_minutes"] == 240
-    assert "실기 문제 원문은 공개되지 않아" in card["student_notice"]
+    assert "재현 자료" in card["student_notice"]
+    assert card["data_status"] == "UNVERIFIED"  # 문제를 등록해도 공식 확인으로 바꾸지 않음
+
+    # 학년도별 문제·주제물이 서로 뒤바뀌지 않음 (같은 공통 실기를 쓰는 학과는 같은 문제)
+    expected = {
+        2024: ("회전과 확산", ["참외", "손톱깎이", "투명 디스펜서"], "oriental-melon"),
+        2025: ("비대칭과 확장", ["락킹플라이어", "당근", "삽"], "locking-pliers"),
+    }
+    for year, (topic, names, first) in expected.items():
+        exam_id = by[(ids["조형예술학과"], year, "EARLY")]["exams"][0]["id"]
+        detail = await _get(client, student, f"/practical-exams/{exam_id}")
+        assert detail["topic"] == topic and topic in detail["prompt_text"]
+        assert [m["caption"] for m in detail["materials"]] == names
+        assert detail["materials"][0]["image_url"] == (
+            f"/mock-exam-materials/konkuk/{year}/{first}.webp"
+        )
 
 
 async def test_start_keeps_chosen_department_and_rejects_unlinked(  # type: ignore[no-untyped-def]
