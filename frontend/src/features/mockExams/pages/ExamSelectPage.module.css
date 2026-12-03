@@ -1,0 +1,234 @@
+/* 실기고사 선택 — 고양이 말풍선 + 학년도 토글 + 학과 칩 */
+
+/* ---------------------------------------------------------------- 고양이 말풍선 */
+
+.hero {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-1);
+}
+
+.cat {
+  flex-shrink: 0;
+  width: 132px;
+  height: auto;
+  margin-left: calc(var(--space-2) * -1);
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.logoWrap {
+  flex-shrink: 0;
+  margin-bottom: var(--space-6);
+}
+
+.bubble {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+  margin-bottom: var(--space-5);
+  padding: var(--space-4);
+  border-radius: 20px 20px 20px 6px;
+  background: var(--color-surface);
+  box-shadow: 0 4px 16px rgba(31, 31, 31, 0.08);
+}
+
+.ask {
+  font-family: var(--font-soft);
+  font-size: var(--text-md);
+  font-weight: var(--weight-bold);
+  font-synthesis: none;
+  line-height: 1.45;
+  -webkit-text-stroke: 0.6px currentColor;
+  word-break: keep-all;
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.tag {
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--ink, var(--color-primary-ink)) 10%, var(--color-surface));
+  color: var(--ink, var(--color-primary-ink));
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+}
+
+.demo {
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  background: var(--color-surface-muted);
+  color: var(--color-text-sub);
+  font-size: var(--text-xs);
+}
+
+.basis {
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+/* ---------------------------------------------------------------- 제목 줄 · 학년도 토글 */
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.label {
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-regular);
+}
+
+.hint {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.years {
+  display: inline-flex;
+  padding: 4px;
+  border-radius: var(--radius-full);
+  background: var(--color-surface-muted);
+}
+
+.year,
+.yearOn {
+  height: 34px;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-full);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  color: var(--color-text-sub);
+}
+
+.yearOn {
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+}
+
+/* ---------------------------------------------------------------- 학과 칩 */
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* 준비 중: 옅은 회색 칩 (누를 수 없음, '곧 열려요'는 따로 쓰지 않음) */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 42px;
+  padding: 0 var(--space-4);
+  border: 1.5px solid transparent;
+  border-radius: var(--radius-full);
+  background: #f4f2ef;
+  color: #9b958e;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+
+/* 응시 가능: 연한 주황 칩 + 안쪽 주황 버튼 */
+.chipOn {
+  padding-right: 6px;
+  border: 2px solid var(--color-primary);
+  background: var(--color-primary-soft);
+  color: var(--color-text);
+  font-weight: var(--weight-bold);
+}
+
+.chipPicked {
+  box-shadow: 0 4px 12px rgba(242, 147, 58, 0.25);
+}
+
+.deptName {
+  word-break: keep-all;
+}
+
+.go {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 8px 0 12px;
+  border-radius: var(--radius-full);
+  background: var(--color-primary);
+  color: var(--color-text-on-primary);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+  transition: transform 0.1s;
+}
+
+.go:active {
+  transform: scale(0.94);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------- 실기 문제가 여럿일 때 */
+
+.exams {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.exam {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: 18px;
+  background: var(--color-surface);
+  box-shadow: 0 2px 12px rgba(31, 31, 31, 0.05);
+  color: inherit;
+}
+
+.examText {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.examTitle {
+  font-size: var(--text-md);
+  font-weight: var(--weight-bold);
+}
+
+.examMeta {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.examArrow {
+  flex-shrink: 0;
+  color: var(--color-primary-text);
+}

@@ -1,19 +1,21 @@
 import { useEffect, useState } from 'react'
-import { LoaderCircle } from 'lucide-react'
+import { ChevronRight, LoaderCircle } from 'lucide-react'
 import { Link, useLocation } from 'react-router-dom'
-import { Button, Card } from '../../../components/ui'
+import { MASCOT_POSES } from '../../../components/mascot/poses'
 import { toErrorMessage } from '../../../utils/errorMessages'
+import { AI_DISCLOSURE } from '../../aiSafety/messages'
+import { splitSentences } from '../../growth/insightsView'
 import { requestAnalysis } from '../api'
 import { analysisView } from '../view'
-import styles from '../MockExam.module.css'
-import { AiDisclosure } from '../../aiSafety/AiDisclosure'
+import ui from './ComparisonPanel.module.css'
 
 const POLL_MS = 4000
+const PREVIEW_SENTENCES = 2
 
 /**
- * 합격작 비교 분석 (v1.5). 점수·수치·그래프 없이 문단만:
- * 합격작들의 공통적인 특징 / 내 작품과의 공통점 / 내 작품과의 차이점 및 개선 방향.
- * 분석 중에는 진행 상태를 보여 주고 주기적으로 다시 불러온다 (새로고침해도 결과 유지).
+ * 합격작 비교 분석 (v1.5) — 1 → 2 → 3 단계 + 단계마다 다른 고양이 말풍선 (카드 상자 없이).
+ * 1 합격작 특징(선생님) · 2 잘한 점(엄지) · 3 더 좋아지려면(계단). 점수·수치 없음.
+ * 말풍선은 두 문장까지 보이고 '자세히'로 나머지. 분석 중에는 진행 상태를 보여 주고 주기적으로 다시 불러온다.
  * 결과가 없으면 가짜 피드백을 보여 주지 않는다.
  */
 export default function ComparisonPanel({ attempt, onChanged }) {
@@ -43,66 +45,176 @@ export default function ComparisonPanel({ attempt, onChanged }) {
 
   const fb = attempt.feedback
   return (
-    <Card className={styles.section} aria-labelledby="compare-title" aria-busy={view.polling}>
-      <h2 id="compare-title" className={styles.heading}>
-        합격작 비교 분석
+    <section className={ui.panel} aria-labelledby="compare-title" aria-busy={view.polling}>
+      <h2 id="compare-title" className={ui.title}>
+        합격작 비교
       </h2>
 
       {view.tone === 'ready' && fb ? (
-        <>
-          <div className={styles.feedbackBlock}>
-            <h3>합격작들의 공통적인 특징</h3>
-            <p>{fb.common_traits}</p>
-          </div>
-          <div className={styles.feedbackBlock}>
-            <h3>내 작품과의 공통점</h3>
-            <p>{fb.similarities}</p>
-          </div>
-          <div className={styles.feedbackBlock}>
-            <h3>내 작품과의 차이점 및 개선 방향</h3>
-            <p>{fb.differences}</p>
-            <p>{fb.suggestions}</p>
-          </div>
-          {fb.basis && <p className={styles.sourceNote}>{fb.basis}</p>}
-          <p className={styles.sourceNote}>
-            AI 분석은 틀릴 수 있어요. 합격작과 다르다고 잘못된 표현은 아니니 참고용으로 봐 주세요.
-          </p>
-          <AiDisclosure />
-        </>
-      ) : view.tone === 'progress' ? (
-        <p className={styles.progress} role="status">
-          <LoaderCircle size={18} className={styles.spin} aria-hidden />
-          {view.text}
-        </p>
+        <Steps feedback={fb} />
       ) : (
-        <p className={view.tone === 'error' ? styles.error : styles.muted} role={view.tone === 'error' ? 'alert' : undefined}>
-          {view.text}
-        </p>
+        <div className={ui.talk}>
+          <img
+            className={ui.cat}
+            src={view.tone === 'error' ? MASCOT_POSES.worried : MASCOT_POSES.teacher}
+            alt=""
+          />
+          <div className={`${ui.bubble} ${ui.bubbleInfo}`}>
+            {view.tone === 'progress' ? (
+              <p className={ui.progress} role="status">
+                <LoaderCircle size={16} className={ui.spin} aria-hidden />
+                {view.text}
+              </p>
+            ) : (
+              <p
+                className={view.tone === 'error' ? ui.errorText : ui.text}
+                role={view.tone === 'error' ? 'alert' : undefined}
+              >
+                {view.text}
+              </p>
+            )}
+            {view.action === 'request' && (
+              <button type="button" className={ui.action} onClick={request} disabled={busy}>
+                {busy
+                  ? '요청 중…'
+                  : attempt.comparison.status === 'FAILED'
+                    ? '다시 분석하기'
+                    : '합격작 비교 분석 받기'}
+                {!busy && <ChevronRight size={16} strokeWidth={2.6} aria-hidden />}
+              </button>
+            )}
+            {view.action === 'consent' && (
+              <Link
+                to="/ai-consent?purpose=MOCK_EXAM_COMPARISON"
+                state={{ from: location.pathname }}
+                className={ui.action}
+              >
+                동의하고 분석 받기 <ChevronRight size={16} strokeWidth={2.6} aria-hidden />
+              </Link>
+            )}
+          </div>
+        </div>
       )}
 
       {error && (
-        <p className={styles.error} role="alert">
+        <p className={ui.errorText} role="alert">
           {error}
         </p>
       )}
-      {view.action === 'request' && (
-        <Button onClick={request} disabled={busy}>
-          {busy
-            ? '요청 중…'
-            : attempt.comparison.status === 'FAILED'
-              ? '다시 분석하기'
-              : '합격작 비교 분석 받기'}
-        </Button>
-      )}
-      {view.action === 'consent' && (
-        <Link
-          to="/ai-consent?purpose=MOCK_EXAM_COMPARISON"
-          state={{ from: location.pathname }}
-          className={styles.more}
-        >
-          동의하고 분석 받기
-        </Link>
-      )}
-    </Card>
+    </section>
+  )
+}
+
+/** 1 → 2 → 3 단계: 누른 단계의 고양이가 말풍선으로 (읽은 단계는 연한 주황으로 남음) */
+function Steps({ feedback: fb }) {
+  const steps = [
+    {
+      label: '합격작 특징',
+      pose: 'teacher',
+      say: '합격작들은 이랬어요',
+      tone: ui.toneTeacher,
+      text: fb.common_traits,
+    },
+    {
+      label: '잘한 점',
+      pose: 'good',
+      say: '내 그림도 잘했어요',
+      tone: ui.toneGood,
+      text: fb.similarities,
+    },
+    {
+      label: '더 좋아지려면',
+      pose: 'growth',
+      say: '이것만 더 해 보면',
+      tone: ui.toneGrowth,
+      text: [fb.differences, fb.suggestions].filter(Boolean).join(' '),
+    },
+  ]
+  const [current, setCurrent] = useState(0)
+  const [seen, setSeen] = useState(() => new Set([0]))
+  const [open, setOpen] = useState(false)
+  const [notesOpen, setNotesOpen] = useState(false)
+
+  function go(i) {
+    setCurrent(i)
+    setOpen(false)
+    setSeen((s) => new Set(s).add(i))
+  }
+
+  const step = steps[current]
+  const sentences = splitSentences(step.text ?? '')
+  const shown = open ? sentences : sentences.slice(0, PREVIEW_SENTENCES)
+  const hasMore = sentences.length > PREVIEW_SENTENCES
+
+  return (
+    <>
+      <ol className={ui.steps} aria-label="합격작 비교 단계">
+        {steps.map((s, i) => (
+          <li key={s.label} className={ui.stepItem}>
+            {i > 0 && <span className={ui.line} aria-hidden />}
+            <button
+              type="button"
+              className={`${ui.step} ${i === current ? ui.stepOn : seen.has(i) ? ui.stepSeen : ''}`}
+              aria-current={i === current ? 'step' : undefined}
+              onClick={() => go(i)}
+            >
+              <span className={ui.dot}>{i + 1}</span>
+              {s.label}
+            </button>
+          </li>
+        ))}
+      </ol>
+
+      <div className={ui.talk} aria-live="polite">
+        <img
+          className={`${ui.cat} ${step.pose === 'growth' ? ui.multiply : ''}`}
+          src={MASCOT_POSES[step.pose]}
+          alt=""
+        />
+        <div className={`${ui.bubble} ${step.tone}`}>
+          <p className={ui.say}>{step.say}</p>
+          {shown.map((line) => (
+            <p key={line} className={ui.text}>
+              {line}
+            </p>
+          ))}
+          <span className={ui.bubbleFoot}>
+            {hasMore && (
+              <button type="button" className={ui.more} onClick={() => setOpen((v) => !v)}>
+                {open ? '접기' : '자세히'}
+              </button>
+            )}
+            {current < steps.length - 1 && (
+              <button type="button" className={ui.next} onClick={() => go(current + 1)}>
+                다음 <ChevronRight size={14} strokeWidth={2.6} aria-hidden />
+              </button>
+            )}
+          </span>
+        </div>
+      </div>
+
+      <div className={ui.notes}>
+        <p className={ui.notesRow}>
+          <span>AI 분석이라 틀릴 수 있어요.</span>
+          <button
+            type="button"
+            className={ui.notesToggle}
+            aria-expanded={notesOpen}
+            onClick={() => setNotesOpen((v) => !v)}
+          >
+            {notesOpen ? '접기' : '안내'}
+          </button>
+        </p>
+        {notesOpen && (
+          <>
+            {fb.basis && <p className={ui.notesMore}>{fb.basis}</p>}
+            <p className={ui.notesMore}>
+              합격작과 다르다고 잘못된 표현은 아니니 참고용으로 봐 주세요.
+            </p>
+            <p className={ui.notesMore}>{AI_DISCLOSURE}</p>
+          </>
+        )}
+      </div>
+    </>
   )
 }

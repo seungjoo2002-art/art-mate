@@ -13,7 +13,7 @@ import PostDetailPage from '../features/community/pages/PostDetailPage'
 import PostEditPage from '../features/community/pages/PostEditPage'
 import PostWritePage from '../features/community/pages/PostWritePage'
 import FeedbackList from '../features/feedback/components/FeedbackList'
-import FeedbackTimeline from '../features/feedback/components/FeedbackTimeline'
+import StageFeedbackPanel from '../features/feedback/components/StageFeedbackPanel'
 import AiConsentPage from '../features/feedback/pages/AiConsentPage'
 import GrowthReportPage from '../features/growth/pages/GrowthReportPage'
 import RecommendationPage from '../features/growth/pages/RecommendationPage'
@@ -59,8 +59,8 @@ const renderStageRevisions = ({ artworkId, stageId, title, photoId }) => (
   <AiRevisionLink artworkId={artworkId} stageId={stageId} stageLabel={title} photoId={photoId} />
 )
 const renderPhotoRevision = (props) => <RevisionPanel key={props.photo.id} {...props} />
-const renderArtworkTimeline = (props) => (
-  <FeedbackTimeline {...props} renderStageExtras={renderStageRevisions} />
+const renderArtworkDetailFeedback = (props) => (
+  <StageFeedbackPanel {...props} renderStageExtras={renderStageRevisions} />
 )
 const renderArtworkFeedback = (props) => (
   <FeedbackList {...props} renderPhotoExtras={renderPhotoRevision} />
@@ -114,7 +114,7 @@ export const router = createBrowserRouter([
           { path: '/artworks/:artworkId/edit', element: <ArtworkEditPage /> },
           {
             path: '/artworks/:artworkId',
-            element: <ArtworkDetailPage renderTimeline={renderArtworkTimeline} />,
+            element: <ArtworkDetailPage renderFeedback={renderArtworkDetailFeedback} />,
           },
           {
             // 단계별 피드백 (?stage=단계 id&photo=사진 id) · 작품 전체 피드백 (stage 없음)

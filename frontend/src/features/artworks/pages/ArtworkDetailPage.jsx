@@ -1,13 +1,13 @@
 import { useCallback, useState } from 'react'
 import { useConfirm } from '../../../app/providers/ConfirmContext'
-import { PencilLine, Share2, Trash2 } from 'lucide-react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { ChevronRight, Plus, PencilLine, RotateCcw, Share2 } from 'lucide-react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import FullScreenStatus from '../../../components/layout/FullScreenStatus'
 import TopBar from '../../../components/layout/TopBar'
 import Highlight from '../../../components/decor/Highlight'
 import PaintSplash from '../../../components/decor/PaintSplash'
 import MascotCheer from '../../../components/mascot/MascotCheer'
-import { Button, Card } from '../../../components/ui'
+import { Button } from '../../../components/ui'
 import { useAsync } from '../../../hooks/useAsync'
 import { useOptions } from '../../../hooks/useOptions'
 import { labelOf } from '../../../lib/options'
@@ -17,32 +17,33 @@ import {
   deleteArtwork,
   deletePhoto,
   getArtwork,
+  listReferencePhotos,
   reopenArtwork,
   uploadStagePhoto,
 } from '../api'
 import ArtworkMockExamCard from '../../mockExams/components/ArtworkMockExamCard'
+import ArtworkPhoto from '../components/ArtworkPhoto'
 import PhotoViewer from '../components/PhotoViewer'
 import ReferenceCompare from '../components/ReferenceCompare'
-import refStyles from '../components/ReferenceGrid.module.css'
 import StageHeader from '../components/StageHeader'
 import StagePhotos from '../components/StagePhotos'
-import StageStepper from '../components/StageStepper'
 import { hasFinalPhoto, isCompleted, stagePhotos, stagesWithPhotos } from '../stages'
 import { formatMinutes } from '../exam'
 import { artworkConditions, EXPRESSION_METHODS } from '../referencePhotos'
 import styles from './ArtworkPage.module.css'
+import ui from './ArtworkDetailPage.module.css'
 
 /**
- * 작품 상세 (아카이브): 작품 정보 → 단계마다 [사진 수·사진 추가 → 사진 가로 슬라이드(교체·삭제)
- * → 녹음·글 첨삭 등록 → 단계 피드백 보기] → 작품 전체 피드백.
+ * 작품 상세 (아카이브) — 정보 카드 하나 → 단계 칸(가로) → 고른 단계 사진 크게 → 피드백 카드 → 버튼.
+ * 정보 카드: 실기 모의고사 알약 · 주제 · 제시물(원본 사진) · 걸린 시간/제한 · 나머지 조건(자세히).
+ * 단계 칸을 누르면 그 단계 사진(넘겨 보기·교체·삭제·추가)과 그 단계 피드백 줄이 바뀐다.
  * 피드백 내용은 여기 늘어놓지 않고 피드백 보기 화면(/artworks/:id/feedback)에서 본다.
- * renderTimeline({ artworkId, sections }): 단계 묶음과 그 아래 피드백 등록·보기 버튼을 그리는 함수.
- * features끼리 직접 import하지 않도록 라우터에서 주입. 없으면 단계 사진만 그림
+ * renderFeedback({ artworkId, stage, stageIds }): 피드백 카드 (features끼리 직접 import하지 않도록 라우터에서 주입)
  */
 /** 사진 오류가 화면 아래쪽에 생겨도 바로 보이게 */
 const showAlert = (el) => el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
 
-export default function ArtworkDetailPage({ renderTimeline }) {
+export default function ArtworkDetailPage({ renderFeedback }) {
   const confirm = useConfirm()
   const { artworkId } = useParams()
   const navigate = useNavigate()
@@ -53,6 +54,7 @@ export default function ArtworkDetailPage({ renderTimeline }) {
   // 사진 추가·교체·삭제 실패: 그 단계 바로 아래에 보여 줌 { stage: 단계 key, message }
   const [photoError, setPhotoError] = useState(null)
   const [photoIndex, setPhotoIndex] = useState({}) // 단계 key → 슬라이드에서 보는 사진 순서
+  const [picked, setPicked] = useState(null) // 고른 단계 key (없으면 사진이 있는 마지막 단계)
   const [viewer, setViewer] = useState(null) // 크게 보는 사진 { photo, alt }
   const closeViewer = useCallback(() => setViewer(null), [])
   const [actionError, setActionError] = useState('')
@@ -74,6 +76,14 @@ export default function ArtworkDetailPage({ renderTimeline }) {
   const finalPhoto = hasFinalPhoto(artwork)
   // VER.2 P0: 커뮤니티 공유는 단계 사진 1장만 있어도 가능 (공유할 사진은 글쓰기에서 고름)
   const hasAnyPhoto = (artwork.photos?.length ?? 0) > 0
+
+  // 예전 응답(단계 id 없음)은 예전 고정 단계 값으로 묶음
+  const photosOf = (stage) =>
+    stage.id
+      ? stagePhotos(artwork, stage.id)
+      : stagePhotos(artwork, null).filter((p) => p.stage === stage.legacy)
+  const withPhotos = stages.filter((s) => photosOf(s).length > 0)
+  const selected = stages.find((s) => s.key === picked) ?? withPhotos.at(-1) ?? stages[0] ?? null
 
   // 사진 올리기·교체·삭제 (한 번에 하나)
   async function run(stage, action, { upload = false, then } = {}) {
@@ -161,54 +171,17 @@ export default function ArtworkDetailPage({ renderTimeline }) {
     }
   }
 
-  const sections = stages.map((stage, index) => {
-    // 예전 응답(단계 id 없음)은 예전 고정 단계 값으로 묶음
-    const photos = stage.id
-      ? stagePhotos(artwork, stage.id)
-      : stagePhotos(artwork, null).filter((p) => p.stage === stage.legacy)
-    const current = indexOf(stage, photos.length)
-    const stageBusy = busy?.stage === stage.key
-    return {
-      key: stage.key,
-      stageId: stage.id,
-      title: stage.label,
-      photoId: photos[current]?.id, // 새 피드백의 기본 기준 사진
-      node: (
-        <>
-          <StageHeader
-            stage={stage}
-            index={index}
-            photoCount={photos.length}
-            busy={stageBusy && busy.upload}
-            locked={completed}
-            onSelectFile={(file) => handleUpload(stage, file, photos.length)}
-          />
-          <StagePhotos
-            artworkId={artwork.id}
-            photos={photos}
-            index={current}
-            onIndexChange={(i) => showPhoto(stage, i)}
-            stageLabel={stage.label}
-            locked={completed}
-            busy={stageBusy}
-            onReplace={(photo, file) => handleReplace(stage, photo, file)}
-            onDelete={(photo) => handleDeletePhoto(stage, photo)}
-            onOpen={(photo) => setViewer({ photo, alt: `${stage.label} 사진` })}
-          />
-          {photoError?.stage === stage.key && (
-            <p className={styles.error} role="alert" ref={showAlert}>
-              {photoError.message}
-            </p>
-          )}
-        </>
-      ),
-    }
-  })
+  const selectedPhotos = selected ? photosOf(selected) : []
+  const selectedIndex = selected ? indexOf(selected, selectedPhotos.length) : 0
+  const selectedBusy = busy?.stage === selected?.key
+  // 실기 모의고사 작품은 긴 자동 제목 대신 실기 주제로
+  const title =
+    artwork.work_category === 'MOCK_EXAM' && artwork.topic ? artwork.topic : artwork.title
 
   return (
     <>
       <TopBar
-        title={artwork.title}
+        title={title}
         belowHeader
         right={
           <span className={`${styles.status} ${completed ? styles.statusDone : ''}`}>
@@ -240,49 +213,92 @@ export default function ArtworkDetailPage({ renderTimeline }) {
           )}
           <PaintSplash />
         </MascotCheer>
-        {/* 실기시험 작품: v1.5 실기 모의고사 응시 작품이면 응시·합격작 비교 결과로, 아니면 기존 실기시험 모드
-            (진행 중이면 이어서 하기, 끝났으면(STOP으로 actual_minutes 저장) 결과 보기) */}
-        {artwork.work_category === 'MOCK_EXAM' && (
-          <ArtworkMockExamCard artworkId={artwork.id}>
-            {artwork.actual_minutes ? (
-              <Button
-                variant="soft"
-                size="compact"
-                onClick={() => navigate(`/artworks/${artwork.id}/exam/result`)}
-              >
-                시험 결과 보기
-              </Button>
-            ) : (
-              <Button size="compact" onClick={() => navigate(`/artworks/${artwork.id}/exam`)}>
-                시험 이어서 하기
-              </Button>
+
+        <ArtworkInfo artwork={artwork} options={options} />
+        <ReferenceCompare key={artwork.updated_at} artwork={artwork} hideHint />
+
+        {/* 단계 칸: 누르면 아래 사진·피드백이 그 단계로 */}
+        <section aria-labelledby="stages-title">
+          <h2 id="stages-title" className={ui.heading}>
+            단계별 사진
+          </h2>
+          <ul className={ui.cells}>
+            {stages.map((stage) => {
+              const photos = photosOf(stage)
+              const on = stage.key === selected?.key
+              return (
+                <li key={stage.key}>
+                  <button
+                    type="button"
+                    className={`${ui.cell} ${on ? ui.cellOn : ''}`}
+                    aria-pressed={on}
+                    onClick={() => setPicked(stage.key)}
+                  >
+                    <span className={ui.thumb}>
+                      {stage.photo ? (
+                        <ArtworkPhoto
+                          artworkId={artwork.id}
+                          photoId={stage.photo.id}
+                          url={stage.photo.url}
+                          alt=""
+                        />
+                      ) : (
+                        <Plus size={20} aria-hidden />
+                      )}
+                    </span>
+                    <span className={ui.cellName}>{stage.label}</span>
+                    <span className={ui.cellMeta}>
+                      {photos.length ? `사진 ${photos.length}` : '사진 없음'}
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+
+        {selected && (
+          <section className={ui.stage} aria-label={`${selected.label} 사진`}>
+            <StageHeader
+              stage={selected}
+              index={stages.indexOf(selected)}
+              photoCount={selectedPhotos.length}
+              busy={selectedBusy && busy.upload}
+              locked={completed}
+              onSelectFile={(file) => handleUpload(selected, file, selectedPhotos.length)}
+            />
+            <StagePhotos
+              artworkId={artwork.id}
+              photos={selectedPhotos}
+              index={selectedIndex}
+              onIndexChange={(i) => showPhoto(selected, i)}
+              stageLabel={selected.label}
+              locked={completed}
+              busy={selectedBusy}
+              onReplace={(photo, file) => handleReplace(selected, photo, file)}
+              onDelete={(photo) => handleDeletePhoto(selected, photo)}
+              onOpen={(photo) => setViewer({ photo, alt: `${selected.label} 사진` })}
+            />
+            {photoError?.stage === selected.key && (
+              <p className={styles.error} role="alert" ref={showAlert}>
+                {photoError.message}
+              </p>
             )}
-          </ArtworkMockExamCard>
-        )}
-        <ArtworkMeta artwork={artwork} options={options} />
-        {(artwork.topic || artwork.description) && (
-          <Card variant="soft" className={styles.topic}>
-            <span className={styles.topicLabel}>오늘의 주제</span>
-            <span className={styles.topicText}>{artwork.topic || artwork.description}</span>
-          </Card>
+          </section>
         )}
 
-        <ArtworkConditions artwork={artwork} options={options} />
-        <ReferenceCompare key={artwork.updated_at} artwork={artwork} />
+        {renderFeedback?.({
+          artworkId: artwork.id,
+          stageIds: stages.map((s) => s.id),
+          stage: selected
+            ? {
+                stageId: selected.id,
+                title: selected.label,
+                photoId: selectedPhotos[selectedIndex]?.id, // 새 피드백의 기본 기준 사진
+              }
+            : null,
+        })}
 
-        <StageStepper stages={stages} />
-
-        {renderTimeline ? (
-          renderTimeline({ artworkId: artwork.id, sections })
-        ) : (
-          <div className={styles.stageList}>
-            {sections.map((section) => (
-              <div key={section.key} className={styles.stageList}>
-                {section.node}
-              </div>
-            ))}
-          </div>
-        )}
         <PhotoViewer
           artworkId={artwork.id}
           photo={viewer?.photo}
@@ -291,21 +307,7 @@ export default function ArtworkDetailPage({ renderTimeline }) {
         />
         {actionError && <p className={styles.error}>{actionError}</p>}
 
-        {completed ? (
-          <>
-            <Button
-              variant="soft"
-              size="compact"
-              onClick={() => setStatus(reopenArtwork)}
-              disabled={statusBusy}
-            >
-              {statusBusy ? '준비하는 중…' : '작업 다시 시작!'}
-            </Button>
-            <p className={styles.hint}>
-              완성한 작품은 사진을 바꿀 수 없어요. 녹음과 첨삭은 계속 남길 수 있어요.
-            </p>
-          </>
-        ) : (
+        {!completed && (
           <>
             <Button
               size="compact"
@@ -321,34 +323,49 @@ export default function ArtworkDetailPage({ renderTimeline }) {
             )}
           </>
         )}
-        {/* 보조 동작: 작은 테두리 알약, 한 줄 */}
-        <div className={styles.secondaryActions}>
+        {/* 같은 모양의 작은 알약 버튼 한 줄 */}
+        <div className={ui.pills}>
+          {completed && (
+            <button
+              type="button"
+              className={ui.pill}
+              onClick={() => setStatus(reopenArtwork)}
+              disabled={statusBusy}
+            >
+              <RotateCcw size={15} aria-hidden />
+              {statusBusy ? '준비하는 중…' : '작업 다시 시작'}
+            </button>
+          )}
           <button
             type="button"
-            className={styles.pillButton}
+            className={ui.pill}
             onClick={() => navigate(`/artworks/${artwork.id}/edit`)}
           >
-            <PencilLine size={16} aria-hidden />
+            <PencilLine size={15} aria-hidden />
             수정
           </button>
           {hasAnyPhoto && (
             <button
               type="button"
-              className={styles.pillButton}
+              className={ui.pill}
               onClick={() => navigate(`/community/write?artwork=${artwork.id}`)}
             >
-              <Share2 size={16} aria-hidden />
+              <Share2 size={15} aria-hidden />
               커뮤니티에 공유
             </button>
           )}
         </div>
+        {completed && (
+          <p className={styles.hint}>
+            완성한 작품은 사진을 바꿀 수 없어요. 녹음과 첨삭은 계속 남길 수 있어요.
+          </p>
+        )}
         <button
           type="button"
-          className={styles.deleteArtwork}
+          className={ui.delete}
           onClick={handleDeleteArtwork}
           disabled={deleting}
         >
-          <Trash2 size={14} aria-hidden />
           {deleting ? '삭제하는 중…' : '작품 삭제'}
         </button>
       </main>
@@ -356,42 +373,121 @@ export default function ArtworkDetailPage({ renderTimeline }) {
   )
 }
 
-/** 실기 유형 · 분류 · 작업 방식 · 소요/제한 시간 한 줄 */
-function ArtworkMeta({ artwork, options }) {
+/**
+ * 작품 정보 카드 하나: 실기 모의고사 알약 · 주제 · 제시물(원본 사진 + 추가 링크) · 시간·분류 칩 ·
+ * 나머지 조건(화지·표현 방식 등)은 '자세히'로.
+ */
+function ArtworkInfo({ artwork, options }) {
+  const [open, setOpen] = useState(false)
+  const loadRefs = useCallback(() => listReferencePhotos(artwork.id), [artwork.id])
+  const { data: refs } = useAsync(loadRefs)
   const label = (list, code) => (code && options ? labelOf(options[list], code) : null)
-  const parts = [
-    label('practical_types', artwork.practical_type),
-    label('work_categories', artwork.work_category),
-    artwork.work_method,
-    artwork.actual_minutes && `소요 ${formatMinutes(artwork.actual_minutes)}`,
-    artwork.time_limit_minutes && `제한 ${formatMinutes(artwork.time_limit_minutes)}`,
-  ].filter(Boolean)
-  if (!parts.length) return null
-  return <p className={styles.meta}>{parts.join(' · ')}</p>
-}
-
-/** v1.1 시험 조건·표현 의도 (값이 있는 것만). 주제·시간은 위에서 이미 보여 줌 */
-function ArtworkConditions({ artwork, options }) {
   const methodLabel = (code) =>
     labelOf(
       options?.expression_methods?.length ? options.expression_methods : EXPRESSION_METHODS,
       code,
     )
-  const shown = new Set(['실기 주제', '시험 시간'])
-  const rows = artworkConditions(artwork, methodLabel).filter(
+  const mockExam = artwork.work_category === 'MOCK_EXAM'
+  const topic = artwork.topic || artwork.description
+  const chips = [
+    artwork.actual_minutes && ['걸린 시간', formatMinutes(artwork.actual_minutes)],
+    artwork.time_limit_minutes && ['제한', formatMinutes(artwork.time_limit_minutes)],
+    !mockExam &&
+      label('practical_types', artwork.practical_type) && [
+        null,
+        label('practical_types', artwork.practical_type),
+      ],
+    !mockExam &&
+      label('work_categories', artwork.work_category) && [
+        null,
+        label('work_categories', artwork.work_category),
+      ],
+    artwork.work_method && [null, artwork.work_method],
+  ].filter(Boolean)
+  // 주제·제시물·시간은 위에서 보여 주므로 나머지 조건만 '자세히'
+  const shown = new Set(['실기 주제', '시험 시간', '제시물'])
+  const more = artworkConditions(artwork, methodLabel).filter(
     (r) => !shown.has(r.label) && !(r.label === '메모' && !artwork.topic),
   )
-  if (!rows.length) return null
+  const refItems = refs?.items ?? []
+
   return (
-    <Card>
-      <dl className={refStyles.conditions}>
-        {rows.map((r) => (
-          <div key={r.label} style={{ display: 'contents' }}>
-            <dt>{r.label}</dt>
-            <dd>{r.value}</dd>
-          </div>
-        ))}
-      </dl>
-    </Card>
+    <section className={ui.info} aria-label="작품 정보">
+      {mockExam && (
+        <ArtworkMockExamCard artworkId={artwork.id} chip>
+          <Link
+            to={`/artworks/${artwork.id}/${artwork.actual_minutes ? 'exam/result' : 'exam'}`}
+            className={ui.examLink}
+          >
+            {artwork.actual_minutes ? '시험 결과 보기' : '시험 이어서 하기'}
+            <ChevronRight size={14} strokeWidth={2.6} aria-hidden />
+          </Link>
+        </ArtworkMockExamCard>
+      )}
+      {topic && (
+        <div className={ui.topic}>
+          <span className={ui.small}>{artwork.topic ? '주제' : '메모'}</span>
+          <span className={ui.topicText}>{topic}</span>
+        </div>
+      )}
+      {(artwork.exam_materials || refItems.length > 0 || mockExam) && (
+        <div className={ui.materials}>
+          {refItems.length > 0 && (
+            <span className={ui.refs}>
+              {refItems.slice(0, 3).map((r) => (
+                <span key={r.id} className={ui.ref}>
+                  {r.url && <img src={r.url} alt="" />}
+                </span>
+              ))}
+            </span>
+          )}
+          <span className={ui.materialText}>
+            {artwork.exam_materials && (
+              <span>
+                <span className={ui.small}>제시물 </span>
+                {artwork.exam_materials}
+              </span>
+            )}
+            {refItems.length === 0 && (
+              <Link to={`/artworks/${artwork.id}/edit`} className={ui.addRef}>
+                원본 사진 추가 ›
+              </Link>
+            )}
+          </span>
+        </div>
+      )}
+      {chips.length > 0 && (
+        <span className={ui.chips}>
+          {chips.map(([k, v]) => (
+            <span key={`${k}-${v}`} className={ui.chip}>
+              {k && <span className={ui.small}>{k} </span>}
+              <b>{v}</b>
+            </span>
+          ))}
+        </span>
+      )}
+      {more.length > 0 && (
+        <>
+          <button
+            type="button"
+            className={ui.moreToggle}
+            aria-expanded={open}
+            onClick={() => setOpen((v) => !v)}
+          >
+            {open ? '조건 접기' : `시험 조건 ${more.length}개 더 보기`}
+          </button>
+          {open && (
+            <dl className={ui.conditions}>
+              {more.map((r) => (
+                <div key={r.label} className={ui.condition}>
+                  <dt>{r.label}</dt>
+                  <dd>{r.value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </>
+      )}
+    </section>
   )
 }
