@@ -87,7 +87,7 @@ function ExamSelect({ selection }) {
       <main className={styles.body}>
         <Card className={styles.section}>
           <span className={styles.uniHead}>
-            <UniversityLogo university={university} size={40} />
+            <UniversityLogo university={university} />
             <span className={styles.uniName}>{universityName(university)}</span>
             <StatusBadge status={university.data_status} />
           </span>

@@ -77,7 +77,8 @@ export default function UniversitySelectPage() {
         <p className={styles.small}>
           대학 목록과 실기 정보는 공식 모집요강으로 확인하는 중이며, 확인된 대학부터 순차적으로
           추가돼요. 경향 문구는 합격작 분석 결과(근거 표시) 또는 '시연용 예시'이며, 대학의 공식 평가
-          기준이 아니에요.
+          기준이 아니에요. 대학명·로고는 대학을 알아보기 쉽게 표시한 것이며, ART MATE는 각 대학과
+          제휴하거나 인증받은 서비스가 아니에요.
         </p>
       </main>
     </>
@@ -89,7 +90,7 @@ function UniversityItem({ university: u, open, onPreparing }) {
   const head = (
     <span className={styles.itemRow}>
       <span className={styles.uniHead}>
-        <UniversityLogo university={u} size={44} />
+        <UniversityLogo university={u} />
         <span className={styles.uniName}>{universityName(u)}</span>
       </span>
       {canEnterUniversity(u) && <ChevronRight size={18} aria-hidden />}
