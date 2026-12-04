@@ -15,7 +15,7 @@ const PREVIEW_SENTENCES = 2
 /**
  * 합격작 비교 분석 (v1.5) — 1 → 2 → 3 단계 + 단계마다 다른 고양이 말풍선 (카드 상자 없이).
  * 1 합격작 특징(선생님) · 2 잘한 점(엄지) · 3 더 좋아지려면(계단). 점수·수치 없음.
- * 말풍선은 두 문장까지 보이고 '자세히'로 나머지. 분석 중에는 진행 상태를 보여 주고 주기적으로 다시 불러온다.
+ * 말풍선은 두 문장까지 보이고 '자세히'로 나머지. '전문 보기'를 누르면 세 단계를 한 번에 글 전체로. 분석 중에는 진행 상태를 보여 주고 주기적으로 다시 불러온다.
  * 결과가 없으면 가짜 피드백을 보여 주지 않는다.
  */
 export default function ComparisonPanel({ attempt, onChanged }) {
@@ -134,6 +134,7 @@ function Steps({ feedback: fb }) {
   const [seen, setSeen] = useState(() => new Set([0]))
   const [open, setOpen] = useState(false)
   const [notesOpen, setNotesOpen] = useState(false)
+  const [full, setFull] = useState(false) // 전문 보기: 세 단계를 한 번에, 글 전체
 
   function go(i) {
     setCurrent(i)
@@ -146,8 +147,53 @@ function Steps({ feedback: fb }) {
   const shown = open ? sentences : sentences.slice(0, PREVIEW_SENTENCES)
   const hasMore = sentences.length > PREVIEW_SENTENCES
 
+  const viewToggle = (
+    <div className={ui.viewRow}>
+      <button
+        type="button"
+        className={ui.viewToggle}
+        aria-pressed={full}
+        onClick={() => setFull((v) => !v)}
+      >
+        {full ? '단계별로 보기' : '전문 보기'}
+      </button>
+    </div>
+  )
+
+  if (full) {
+    return (
+      <>
+        {viewToggle}
+        <div className={ui.fullList}>
+          {steps.map((s, i) => (
+            <section key={s.label} className={ui.talk} aria-label={s.label}>
+              <img
+                className={`${ui.cat} ${s.pose === 'growth' ? ui.multiply : ''}`}
+                src={MASCOT_POSES[s.pose]}
+                alt=""
+              />
+              <div className={`${ui.bubble} ${s.tone}`}>
+                <p className={ui.fullLabel}>
+                  {i + 1}. {s.label}
+                </p>
+                <p className={ui.say}>{s.say}</p>
+                {splitSentences(s.text ?? '').map((line) => (
+                  <p key={line} className={ui.text}>
+                    {line}
+                  </p>
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
+        <Notes fb={fb} open={notesOpen} onToggle={() => setNotesOpen((v) => !v)} />
+      </>
+    )
+  }
+
   return (
     <>
+      {viewToggle}
       <ol className={ui.steps} aria-label="합격작 비교 단계">
         {steps.map((s, i) => (
           <li key={s.label} className={ui.stepItem}>
@@ -193,28 +239,30 @@ function Steps({ feedback: fb }) {
         </div>
       </div>
 
-      <div className={ui.notes}>
-        <p className={ui.notesRow}>
-          <span>AI 분석이라 틀릴 수 있어요.</span>
-          <button
-            type="button"
-            className={ui.notesToggle}
-            aria-expanded={notesOpen}
-            onClick={() => setNotesOpen((v) => !v)}
-          >
-            {notesOpen ? '접기' : '안내'}
-          </button>
-        </p>
-        {notesOpen && (
-          <>
-            {fb.basis && <p className={ui.notesMore}>{fb.basis}</p>}
-            <p className={ui.notesMore}>
-              합격작과 다르다고 잘못된 표현은 아니니 참고용으로 봐 주세요.
-            </p>
-            <p className={ui.notesMore}>{AI_DISCLOSURE}</p>
-          </>
-        )}
-      </div>
+      <Notes fb={fb} open={notesOpen} onToggle={() => setNotesOpen((v) => !v)} />
     </>
+  )
+}
+
+/** AI 안내 한 줄 + '안내'로 근거·참고 문구·AI 고지 펼치기 */
+function Notes({ fb, open, onToggle }) {
+  return (
+    <div className={ui.notes}>
+      <p className={ui.notesRow}>
+        <span>AI 분석이라 틀릴 수 있어요.</span>
+        <button type="button" className={ui.notesToggle} aria-expanded={open} onClick={onToggle}>
+          {open ? '접기' : '안내'}
+        </button>
+      </p>
+      {open && (
+        <>
+          {fb.basis && <p className={ui.notesMore}>{fb.basis}</p>}
+          <p className={ui.notesMore}>
+            합격작과 다르다고 잘못된 표현은 아니니 참고용으로 봐 주세요.
+          </p>
+          <p className={ui.notesMore}>{AI_DISCLOSURE}</p>
+        </>
+      )}
+    </div>
   )
 }
