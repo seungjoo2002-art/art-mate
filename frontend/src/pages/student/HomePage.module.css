@@ -80,10 +80,11 @@
   box-shadow: var(--shadow-primary);
 }
 
-/* 바로 시작: 모눈 도화지 타일 두 개 */
+/* 바로 시작: 모눈 도화지 타일 세 개 (한 줄, 높이 같게) */
 .quick {
+  container-type: inline-size;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-3);
 }
 
@@ -91,6 +92,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+  min-width: 0;
   padding: var(--space-4);
   border-radius: var(--radius-xl);
   background-color: var(--color-surface);
@@ -106,13 +108,18 @@
   transform: scale(0.98);
 }
 
+/* 좁은 칸에서도 글자를 줄이지 않고 낱말 단위로 줄바꿈 (실기 / 모의고사) */
 .quickTile strong {
   font-size: var(--text-md);
+  line-height: 1.35;
+  word-break: keep-all;
 }
 
 .quickTile small {
   font-size: var(--text-xs);
+  line-height: 1.45;
   color: var(--color-text-sub);
+  word-break: keep-all;
 }
 
 /* 물감 방울 아이콘 */
@@ -126,6 +133,22 @@
   background: var(--paint);
   color: var(--color-text-on-primary);
   box-shadow: 0 6px 14px color-mix(in srgb, var(--paint) 40%, transparent);
+}
+
+/* 작은 휴대폰(한 칸이 좁을 때): 타일 안 여백·아이콘만 조금 줄임 (글자 크기는 그대로) */
+@container (max-width: 340px) {
+  .quick {
+    gap: var(--space-2);
+  }
+
+  .quickTile {
+    padding: var(--space-3);
+  }
+
+  .quickIcon {
+    width: 40px;
+    height: 40px;
+  }
 }
 
 /* 학습 현황: 물감 점 타일 세 개 */

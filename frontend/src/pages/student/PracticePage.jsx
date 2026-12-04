@@ -10,6 +10,7 @@ import { listArtworks } from '../../features/artworks/api'
 import GalleryStrip from '../../features/artworks/components/GalleryStrip'
 import { formatMinutes } from '../../features/artworks/exam'
 import { tabColor } from '../../features/artworks/sectionTabs'
+import { MOCK_EXAM_PAINT } from '../../features/mockExams/view'
 import tabStyles from '../../features/artworks/SectionTabs.module.css'
 import { useAsync } from '../../hooks/useAsync'
 import { formatMonthDay } from '../../utils/date'
@@ -37,7 +38,7 @@ export default function PracticePage() {
           <ModeCard
             small
             to="/mock-exams"
-            paint="#6aaa82"
+            paint={MOCK_EXAM_PAINT}
             icon={GraduationCap}
             title="실기 모의고사"
             description="대학별 실기 문제로 응시"

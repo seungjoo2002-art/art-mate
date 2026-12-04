@@ -43,12 +43,27 @@ describe('PWA manifest', () => {
   it('index.html이 manifest·iOS 아이콘을 연결한다', () => {
     const html = read('index.html').toString('utf8')
     expect(html).toContain('<link rel="manifest" href="/manifest.webmanifest" />')
-    expect(html).toContain('<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=')
+    expect(html).toContain('<link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png?v=')
     expect(pngSize('public/icons/apple-touch-icon.png')).toBe('180x180')
-    for (const size of [32, 48]) {
+    for (const size of [16, 32, 48]) {
       expect(html).toContain(`href="/icons/favicon-${size}.png?v=`)
       expect(pngSize(`public/icons/favicon-${size}.png`)).toBe(`${size}x${size}`)
     }
+    // /favicon.ico를 직접 찾는 브라우저·북마크용 (없으면 Vercel이 index.html을 돌려줌)
+    expect(html).toContain('href="/favicon.ico?v=')
+    const ico = read('public/favicon.ico')
+    expect(ico.readUInt16LE(2)).toBe(1) // ICO 형식
+    expect(ico.readUInt16LE(4)).toBe(3) // 16·32·48
+  })
+
+  it('아이콘 캐시 버전이 index.html과 manifest에서 같다', () => {
+    const html = read('index.html').toString('utf8')
+    const versions = new Set(
+      [...html.matchAll(/\?v=(\d+)/g), ...JSON.stringify(manifest).matchAll(/\?v=(\d+)/g)].map(
+        (m) => m[1],
+      ),
+    )
+    expect([...versions]).toEqual(['4'])
     expect(html).toContain('viewport-fit=cover') // 노치·홈 바 safe-area
   })
 

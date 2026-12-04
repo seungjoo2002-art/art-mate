@@ -311,4 +311,43 @@ class FakeVision:
                     "similar_keys": [x["key"] for x in c["shared"]][:3],
                     "different_keys": [x["key"] for x in c["missing"]][:3],
                 }
+                common = _json.loads(ctx)["exam_common_features"]
+                data["sections"] = {
+                    "traits": {
+                        "keywords": ["강한 명암 대비", "화면 흐름"],
+                        "items": [
+                            {
+                                "key": f["key"],
+                                "title": f["label"][:15],
+                                "description": "합격작들은 주제부에 이 표현을 뚜렷하게 썼어요.",
+                            }
+                            for f in common[:2]
+                        ],
+                    },
+                    "strengths": {
+                        "keywords": ["명암 대비"],
+                        "items": [
+                            {
+                                "key": x["key"],
+                                "title": x["label"][:15],
+                                "observation": "중앙 주제부에 밝고 어두운 차이를 크게 두었어요.",
+                                "common_point": "합격작처럼 시선이 주제부로 모여요.",
+                            }
+                            for x in c["shared"][:2]
+                        ],
+                    },
+                    "improve": {
+                        "keywords": ["대각선 배치"],
+                        "improvements": [
+                            {
+                                "key": x["key"],
+                                "title": x["label"][:15],
+                                "observation": "소재 배치가 수평적이라 흐름이 정적으로 보여요.",
+                                "actions": ["소재 하나를 대각선 방향으로 기울여 보세요."],
+                            }
+                            for x in c["missing"][:2]
+                        ],
+                        "strengths_to_keep": [],
+                    },
+                }
         return VisionResponse(data, 1200, 400, 50, model)

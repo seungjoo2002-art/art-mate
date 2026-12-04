@@ -283,6 +283,88 @@ def validate_trend(data: dict[str, Any], allowed_keys: set[str]) -> dict[str, An
 
 # ---------------------------------------------------------------------------- 4. 학생 피드백
 
+# v1.7 화면에 바로 보여 줄 단계별 요약 (같은 응답 한 번에 함께 받는다 — 추가 호출 없음).
+# 항목마다 근거 특징 키(key)를 받아, 단계별로 허용된 키(실제 분석 결과)에 없으면 그 항목만 버린다.
+_KEYWORDS = {
+    "type": "array",
+    "items": {"type": "string"},
+    "description": "이 단계의 핵심 키워드 2~4개 (각 12자 이내 명사구)",
+}
+
+
+def _item(fields: dict[str, str]) -> dict[str, Any]:
+    props: dict[str, Any] = {"key": {"type": "string", "description": "근거 특징 키"}}
+    props["title"] = {"type": "string", "description": "짧은 소제목 (15자 이내)"}
+    for name, desc in fields.items():
+        props[name] = {"type": "string", "description": desc}
+    return {"type": "object", "properties": props, "required": list(props)}
+
+
+SECTIONS_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "traits": {
+            "type": "object",
+            "properties": {
+                "keywords": _KEYWORDS,
+                "items": {
+                    "type": "array",
+                    "items": _item({"description": "합격작에서 어떻게 나타나는지 (1~2문장)"}),
+                },
+            },
+            "required": ["keywords", "items"],
+        },
+        "strengths": {
+            "type": "object",
+            "properties": {
+                "keywords": _KEYWORDS,
+                "items": {
+                    "type": "array",
+                    "items": _item(
+                        {
+                            "observation": "학생 작품의 어디에서 무엇이 보이는지 (1문장)",
+                            "common_point": "합격작의 어떤 특징과 닮았는지 (1문장)",
+                        }
+                    ),
+                },
+            },
+            "required": ["keywords", "items"],
+        },
+        "improve": {
+            "type": "object",
+            "properties": {
+                "keywords": _KEYWORDS,
+                "improvements": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "key": {"type": "string", "description": "근거 특징 키"},
+                            "title": {"type": "string", "description": "짧은 소제목 (15자 이내)"},
+                            "observation": {
+                                "type": "string",
+                                "description": "합격작과 다른 점과 학생 작품 속 근거 (1~2문장)",
+                            },
+                            "actions": {
+                                "type": "array",
+                                "items": {"type": "string"},
+                                "description": "다음 작품에서 바로 해 볼 행동 1~3개 (어디를 무엇을 어떻게)",
+                            },
+                        },
+                        "required": ["key", "title", "observation", "actions"],
+                    },
+                },
+                "strengths_to_keep": {
+                    "type": "array",
+                    "items": _item({"description": "고치면서도 유지하면 좋은 이유 (1문장)"}),
+                },
+            },
+            "required": ["keywords", "improvements", "strengths_to_keep"],
+        },
+    },
+    "required": ["traits", "strengths", "improve"],
+}
+
 FEEDBACK_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
@@ -292,6 +374,7 @@ FEEDBACK_SCHEMA: dict[str, Any] = {
         "suggestions": {"type": "string", "description": "구체적인 개선 방향 (2~4문장)"},
         "similar_keys": {"type": "array", "items": {"type": "string"}},
         "different_keys": {"type": "array", "items": {"type": "string"}},
+        "sections": SECTIONS_SCHEMA,
     },
     "required": [
         "common_traits",
@@ -300,6 +383,7 @@ FEEDBACK_SCHEMA: dict[str, Any] = {
         "suggestions",
         "similar_keys",
         "different_keys",
+        "sections",
     ],
 }
 
@@ -318,12 +402,109 @@ def feedback_prompt(context: dict[str, Any]) -> str:
         "규칙: 숫자·비율·점수·등급·합격 가능성·유사도를 쓰지 않는다. 확인되지 않는 내용을 단정하지 않는다 "
         "(학생 특징이 UNCERTAIN이면 '분명하게 드러나지 않는다'처럼 조심스럽게). 일반적인 미술 조언만 반복하지 "
         "않는다. 합격작 평균에 가까울수록 좋다고 말하지 않는다. 존댓말(~습니다/~요)로 쓴다. "
-        "similar_keys·different_keys에는 글에서 다룬 특징 키를 넣는다.\n\n"
+        "similar_keys·different_keys에는 글에서 다룬 특징 키를 넣는다.\n"
+        "- sections: 위 네 글을 화면에서 빨리 읽도록 단계별로 나눈 요약이다. 위 글과 같은 내용만 쓰고 새 "
+        "주장을 더하지 않는다. 단계마다 keywords 2~4개(12자 이내 명사구), 항목은 근거가 있는 것만 1~3개 "
+        "(억지로 채우지 않는다). title은 15자 이내, 설명은 1~2문장으로 짧게. 각 항목의 key에는 근거 특징 키를 "
+        "그대로 넣는다.\n"
+        "  - traits.items: exam_common_features의 특징만 (key = 그 특징 키).\n"
+        "  - strengths.items: comparison.shared의 특징만. observation은 학생 작품의 위치·소재·표현, "
+        "common_point는 합격작의 어떤 점과 닮았는지. comparison.shared가 비어 있으면 items는 빈 배열이다. "
+        "과장된 칭찬이나 합격을 기대하게 하는 말을 쓰지 않는다.\n"
+        "  - improve.improvements: comparison.missing 또는 comparison.unclear의 특징만. observation은 합격작과 "
+        "다른 점과 학생 작품 속 근거, actions는 '어디를 무엇을 어떻게' 바꿀지 구체적인 행동 1~3개.\n"
+        "  - improve.strengths_to_keep: comparison.student_distinctive 또는 comparison.shared의 특징 중 "
+        "고치면서도 유지하면 좋은 학생만의 표현 (없으면 빈 배열).\n\n"
         f"[분석 결과 JSON]\n{json.dumps(context, ensure_ascii=False)}"
     )
 
 
-def validate_feedback(data: dict[str, Any], allowed_keys: set[str]) -> dict[str, Any]:
+KEYWORD_MAX_CHARS = 16
+TITLE_MAX_CHARS = 24
+SENTENCE_MAX_CHARS = 220
+MAX_ITEMS = 3
+
+
+def _clean(value: Any, limit: int) -> str | None:
+    """학생 화면 짧은 글 1개: 비었거나 길거나 금지어(숫자·점수 등)면 None."""
+    text = " ".join(str(value or "").split())
+    if not text or len(text) > limit or FORBIDDEN_STUDENT.search(text):
+        return None
+    return text
+
+
+def _keywords(raw: Any) -> list[str]:
+    out: list[str] = []
+    for k in raw if isinstance(raw, list) else []:
+        text = _clean(k, KEYWORD_MAX_CHARS)
+        if text and text not in out:
+            out.append(text)
+    return out[:4]
+
+
+def _items(raw: Any, allowed: set[str], fields: tuple[str, ...]) -> list[dict[str, str]]:
+    out: list[dict[str, str]] = []
+    for it in raw if isinstance(raw, list) else []:
+        if not isinstance(it, dict) or str(it.get("key") or "") not in allowed:
+            continue  # 근거 특징이 실제 분석 결과에 없으면 버린다 (꾸며낸 장점·차이 방지)
+        title = _clean(it.get("title"), TITLE_MAX_CHARS)
+        values = {f: _clean(it.get(f), SENTENCE_MAX_CHARS) for f in fields}
+        if title is None or any(v is None for v in values.values()):
+            continue
+        out.append({"key": str(it["key"]), "title": title, **values})  # type: ignore[dict-item]
+        if len(out) == MAX_ITEMS:
+            break
+    return out
+
+
+def validate_sections(data: Any, groups: dict[str, set[str]]) -> dict[str, Any] | None:
+    """v1.7 단계별 요약 검증. 형식이 틀린 부분은 버리고(전체 피드백은 실패시키지 않음),
+    어느 단계에도 항목이 남지 않으면 None (화면은 기존 글 방식으로 보여 준다).
+
+    groups: traits(합격작 공통 특징) · shared(공통점) · improve(missing·unclear) · keep(학생 고유·공통점)
+    """
+    if not isinstance(data, dict):
+        return None
+    traits = data.get("traits") if isinstance(data.get("traits"), dict) else {}
+    strengths = data.get("strengths") if isinstance(data.get("strengths"), dict) else {}
+    improve = data.get("improve") if isinstance(data.get("improve"), dict) else {}
+    improvements = []
+    for it in improve.get("improvements") or []:
+        if not isinstance(it, dict):
+            continue
+        actions = [a for a in (_clean(x, SENTENCE_MAX_CHARS) for x in it.get("actions") or []) if a]
+        base = _items([it], groups.get("improve", set()), ("observation",))
+        if base and actions:
+            improvements.append(base[0] | {"actions": actions[:3]})  # type: ignore[dict-item]
+        if len(improvements) == MAX_ITEMS:
+            break
+    out = {
+        "traits": {
+            "keywords": _keywords(traits.get("keywords")),
+            "items": _items(traits.get("items"), groups.get("traits", set()), ("description",)),
+        },
+        "strengths": {
+            "keywords": _keywords(strengths.get("keywords")),
+            "items": _items(
+                strengths.get("items"), groups.get("shared", set()), ("observation", "common_point")
+            ),
+        },
+        "improve": {
+            "keywords": _keywords(improve.get("keywords")),
+            "improvements": improvements,
+            "strengths_to_keep": _items(
+                improve.get("strengths_to_keep"), groups.get("keep", set()), ("description",)
+            ),
+        },
+    }
+    if not (out["traits"]["items"] or out["strengths"]["items"] or out["improve"]["improvements"]):
+        return None
+    return out
+
+
+def validate_feedback(
+    data: dict[str, Any], allowed_keys: set[str], groups: dict[str, set[str]] | None = None
+) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for field in ("common_traits", "similarities", "differences", "suggestions"):
         text = str(data.get(field) or "").strip()
@@ -338,6 +519,8 @@ def validate_feedback(data: dict[str, Any], allowed_keys: set[str]) -> dict[str,
         if unknown:
             raise InvalidModelOutput("FEEDBACK_UNGROUNDED", f"unknown keys {sorted(unknown)[:3]}")
         out[field] = keys
+    # v1.7 단계별 요약: 기존 네 글은 그대로 검증하고, 요약은 통과한 부분만 남긴다 (없으면 None)
+    out["sections"] = validate_sections(data.get("sections"), groups) if groups else None
     return out
 
 

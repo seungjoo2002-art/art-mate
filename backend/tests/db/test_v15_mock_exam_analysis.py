@@ -494,6 +494,25 @@ async def test_student_analysis_end_to_end(  # type: ignore[no-untyped-def]
     assert fb["common_traits"] and fb["similarities"] and fb["differences"] and fb["suggestions"]
     assert "2024학년도 수시" in fb["basis"] and "글로컬캠퍼스" in fb["basis"]
     assert detail["department_name"] == "패션디자인학과"
+    # v1.7 같은 응답에서 받은 단계별 요약 (추가 호출 없음: 위 calls == 2), 특징 키는 학생에게 안 감
+    sec = fb["sections"]
+    assert sec["traits"]["keywords"] and sec["traits"]["items"]
+    assert sec["strengths"]["items"] or sec["improve"]["items"]
+    assert all(i["actions"] for i in sec["improve"]["items"])
+    assert '"key"' not in json.dumps(sec, ensure_ascii=False)
+
+    # 기존 결과(요약 없이 저장된 피드백)도 보인다: 글은 같고, 키워드는 분석된 특징 이름, 항목 없음
+    await _sql(
+        app,
+        "UPDATE mock_exam_internal_analyses SET comparison = comparison - 'feedback_sections'",
+    )
+    old = (await client.get(base, headers=student.headers)).json()
+    assert_student_safe(old)
+    assert old["feedback"]["common_traits"] == fb["common_traits"]
+    legacy = old["feedback"]["sections"]
+    assert legacy["traits"]["keywords"] and legacy["traits"]["items"] == []
+    assert legacy["improve"]["items"] == [] and legacy["improve"]["strengths_to_keep"] == []
+    assert len(vision.calls) == 2  # 기존 결과를 보여 줄 때도 AI 호출 없음
 
     # 결과가 있으면 다시 눌러도 호출 없음 (새로고침·재요청)
     r = await client.post(f"{base}/analysis", headers=student.headers)

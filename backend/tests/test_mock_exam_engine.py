@@ -488,3 +488,135 @@ async def test_openai_vision_error_mapping(status, code, expected, retryable) ->
         )
     assert exc.value.code == expected and exc.value.retryable is retryable
     assert "secret body" not in str(exc.value)
+
+
+# ---------------------------------------------------------------- v1.7 단계별 요약 (같은 응답 안)
+
+GROUPS = {
+    "traits": {"t1", "t2"},
+    "shared": {"s1"},
+    "improve": {"m1"},
+    "keep": {"d1", "s1"},
+}
+
+
+def _sections(**over: object) -> dict:
+    base = {
+        "traits": {
+            "keywords": ["보색 대비", "금속 재질감", "보색 대비"],
+            "items": [
+                {"key": "t1", "title": "색상 대비", "description": "주황과 청색을 맞붙였어요."},
+                {"key": "zzz", "title": "꾸민 특징", "description": "분석에 없는 특징이에요."},
+            ],
+        },
+        "strengths": {
+            "keywords": ["명암 대비"],
+            "items": [
+                {
+                    "key": "s1",
+                    "title": "선명한 명암",
+                    "observation": "중앙 원통에 밝고 어두운 차이를 크게 두었어요.",
+                    "common_point": "합격작처럼 시선이 주제부로 모여요.",
+                },
+                {
+                    "key": "t2",  # 공통점이 아닌 특징으로 칭찬 → 버림
+                    "title": "없는 장점",
+                    "observation": "확인되지 않은 장점이에요.",
+                    "common_point": "합격작과 같아요.",
+                },
+            ],
+        },
+        "improve": {
+            "keywords": ["반사광 강조"],
+            "improvements": [
+                {
+                    "key": "m1",
+                    "title": "금속 명암",
+                    "observation": "금속의 명암 대비가 덜 두드러져요.",
+                    "actions": [
+                        "반사광을 분명하게 표현해 보세요.",
+                        "",
+                        "그림자를 3단계로 나눠 보세요.",
+                    ],
+                }
+            ],
+            "strengths_to_keep": [
+                {"key": "d1", "title": "회전 흐름", "description": "초록 띠의 곡선은 유지해요."}
+            ],
+        },
+    }
+    return base | over
+
+
+def test_sections_keep_only_grounded_items_and_drop_numbers() -> None:
+    out = prompts.validate_sections(_sections(), GROUPS)
+    assert out is not None
+    assert out["traits"]["keywords"] == ["보색 대비", "금속 재질감"]  # 중복 제거
+    assert [i["key"] for i in out["traits"]["items"]] == ["t1"]  # 분석에 없는 키는 버림
+    assert [i["key"] for i in out["strengths"]["items"]] == ["s1"]  # 공통점에 없는 칭찬은 버림
+    imp = out["improve"]["improvements"][0]
+    assert imp["actions"] == ["반사광을 분명하게 표현해 보세요."]  # 빈 행동·숫자 든 행동은 버림
+    assert out["improve"]["strengths_to_keep"][0]["title"] == "회전 흐름"
+
+
+def test_sections_never_fail_the_whole_feedback() -> None:
+    ok = {
+        "common_traits": "합격작들은 주제부에 강한 명암 대비를 두었습니다.",
+        "similarities": "내 작품도 중앙 주제부의 명암 차이가 뚜렷합니다.",
+        "differences": "소재 배치가 수평적이라 흐름이 정적으로 보입니다.",
+        "suggestions": "소재 하나를 대각선으로 기울여 움직임을 만들어 보세요.",
+        "similar_keys": [],
+        "different_keys": [],
+    }
+    # 요약이 없거나 형식이 틀리거나 근거가 하나도 없으면 sections=None (기존 글은 그대로 저장)
+    assert prompts.validate_feedback(ok, set(), GROUPS)["sections"] is None
+    assert prompts.validate_feedback(ok | {"sections": "x"}, set(), GROUPS)["sections"] is None
+    empty = {"traits": {"keywords": ["보색"], "items": []}}
+    assert prompts.validate_feedback(ok | {"sections": empty}, set(), GROUPS)["sections"] is None
+    # 합격 가능성·점수가 든 항목은 그 항목만 버린다
+    bad = _sections()
+    bad["traits"]["items"][0]["description"] = "합격 가능성이 높은 표현이에요."
+    out = prompts.validate_feedback(ok | {"sections": bad}, set(), GROUPS)["sections"]
+    assert out is not None and out["traits"]["items"] == []
+    # 공통점이 하나도 없으면 잘한 점 항목도 없다
+    out = prompts.validate_sections(_sections(), GROUPS | {"shared": set()})
+    assert out is not None and out["strengths"]["items"] == []
+
+
+def test_feedback_schema_is_strict_compatible() -> None:
+    from app.integrations.ai.openai_llm import to_strict_schema
+
+    strict = to_strict_schema(prompts.FEEDBACK_SCHEMA)
+    assert strict["properties"]["sections"]["additionalProperties"] is False
+    assert "sections" in prompts.feedback_prompt({"comparison": {}})
+
+
+def test_feedback_view_legacy_keywords_only_from_analysis() -> None:
+    from app.services.mock_exam_feedback_view import build_sections
+
+    common = [
+        ("tone.strong_value_contrast", "강한 명암 대비", 0.6),
+        ("color.complementary_contrast", "보색·한난 대비", 0.9),
+        ("candidate.x.1", "아주 길게 쓴 후보 특징 이름이라 키워드로는 쓰지 않음", 0.8),
+        ("candidate.x.2", "2단 띠", 0.7),  # 숫자가 든 이름은 쓰지 않음
+    ]
+    comparison = {"shared": ["tone.strong_value_contrast"], "missing": ["comp.diagonal_dynamic"]}
+    legacy = build_sections(comparison, [], common)
+    assert legacy is not None
+    assert legacy.traits.keywords == ["보색·한난 대비", "강한 명암 대비"]
+    assert legacy.strengths.keywords == ["강한 명암 대비"]
+    assert legacy.improve.keywords  # missing → 표준 특징 이름
+    assert not (legacy.traits.items or legacy.strengths.items or legacy.improve.items)
+    # 분석에 아무것도 없으면 None (화면은 기존 글만)
+    assert build_sections({}, [], []) is None
+
+
+def test_feedback_view_stored_sections_hide_feature_keys() -> None:
+    from app.services.mock_exam_feedback_view import build_sections
+
+    stored = prompts.validate_sections(_sections(), GROUPS)
+    out = build_sections({"feedback_sections": stored}, [], [])
+    assert out is not None
+    assert "'key'" not in str(out.model_dump())  # 특징 키는 학생 응답에 없음
+    assert out.improve.items[0].actions == ["반사광을 분명하게 표현해 보세요."]
+    assert out.strengths.items[0].common_point

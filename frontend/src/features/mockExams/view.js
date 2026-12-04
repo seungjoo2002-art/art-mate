@@ -1,6 +1,9 @@
 import { SAFETY_MESSAGES } from '../aiSafety/messages'
 // 실기 모의고사 화면 계산 (순수 함수, view.test.js)
 
+/** 실기 모의고사 바로가기 색 (연습 탭·홈 바로 시작 카드가 같이 씀) */
+export const MOCK_EXAM_PAINT = '#6aaa82'
+
 export const TREND_PREPARING = '합격작 경향 분석 준비 중'
 
 export const UNIT_KIND_LABELS = {

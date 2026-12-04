@@ -1,5 +1,13 @@
 import { useCallback } from 'react'
-import { ChevronRight, ClipboardPen, Clock, Palette, PenLine, Timer } from 'lucide-react'
+import {
+  ChevronRight,
+  ClipboardPen,
+  Clock,
+  GraduationCap,
+  Palette,
+  PenLine,
+  Timer,
+} from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../../app/providers/AuthContext'
 import Highlight from '../../components/decor/Highlight'
@@ -13,6 +21,7 @@ import tabStyles from '../../features/artworks/SectionTabs.module.css'
 import { getWeaknesses, listRecommendations } from '../../features/growth/api'
 import BriefingCard from '../../features/growth/components/BriefingCard'
 import { mockExamCount, pickNextPractice } from '../../features/growth/nextPractice'
+import { MOCK_EXAM_PAINT } from '../../features/mockExams/view'
 import { useAsync } from '../../hooks/useAsync'
 import { useOptions } from '../../hooks/useOptions'
 import { labelOf } from '../../lib/options'
@@ -59,28 +68,46 @@ export default function HomePage() {
   )
 }
 
-/** 바로 시작: 모눈 도화지 타일 두 개 (연습 탭의 두 모드와 같은 곳으로) */
+/**
+ * 바로 시작: 모눈 도화지 타일 세 개 (연습 탭과 같은 곳·같은 색으로).
+ * 실기 모의고사는 대학 선택 화면으로 바로 (실기시험 연습과 다른 기능)
+ */
+const QUICK_TILES = [
+  {
+    to: '/artworks/new',
+    paint: 'var(--color-primary)',
+    icon: PenLine,
+    title: '새 작품 기록',
+    description: '단계별로 기록해요',
+  },
+  {
+    to: '/artworks/new?mode=exam',
+    paint: tabColor(2),
+    icon: Timer,
+    title: '실기시험 연습',
+    description: '시간 재며 그려요',
+  },
+  {
+    to: '/mock-exams/universities',
+    paint: MOCK_EXAM_PAINT,
+    icon: GraduationCap,
+    title: '실기 모의고사',
+    description: '대학별 기출 연습',
+  },
+]
+
 function QuickStart() {
   return (
     <nav className={styles.quick} aria-label="바로 시작">
-      <Link to="/artworks/new" className={styles.quickTile} style={{ '--paint': 'var(--color-primary)' }}>
-        <span className={styles.quickIcon}>
-          <PenLine size={22} aria-hidden />
-        </span>
-        <strong>새 작품 기록</strong>
-        <small>단계별로 기록해요</small>
-      </Link>
-      <Link
-        to="/artworks/new?mode=exam"
-        className={styles.quickTile}
-        style={{ '--paint': tabColor(2) }}
-      >
-        <span className={styles.quickIcon}>
-          <Timer size={22} aria-hidden />
-        </span>
-        <strong>실기시험 연습</strong>
-        <small>시간 재며 그려요</small>
-      </Link>
+      {QUICK_TILES.map(({ to, paint, icon: Icon, title, description }) => (
+        <Link key={to} to={to} className={styles.quickTile} style={{ '--paint': paint }}>
+          <span className={styles.quickIcon}>
+            <Icon size={22} aria-hidden />
+          </span>
+          <strong>{title}</strong>
+          <small>{description}</small>
+        </Link>
+      ))}
     </nav>
   )
 }

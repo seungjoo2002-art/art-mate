@@ -218,6 +218,38 @@ class ComparisonState(BaseModel):
     can_request: bool = False
 
 
+class FeedbackPoint(BaseModel):
+    """단계별 요약 항목 1개 (v1.7). 글만, 수치·특징 키 없음."""
+
+    title: str
+    description: str | None = Field(default=None, description="합격작 특징·유지할 강점 설명")
+    observation: str | None = Field(default=None, description="학생 작품에서 보이는 근거")
+    common_point: str | None = Field(default=None, description="합격작과 닮은 점 (잘한 점)")
+    actions: list[str] = Field(default_factory=list, description="개선 행동 (더 좋아지려면)")
+
+
+class FeedbackStep(BaseModel):
+    keywords: list[str] = Field(
+        default_factory=list,
+        description="핵심 키워드. 새 결과는 AI 요약, 기존 결과는 분석된 특징 이름",
+    )
+    items: list[FeedbackPoint] = Field(
+        default_factory=list, description="항목 (기존 결과는 빈 배열 → 기존 글로 표시)"
+    )
+
+
+class FeedbackImproveStep(FeedbackStep):
+    strengths_to_keep: list[FeedbackPoint] = Field(default_factory=list)
+
+
+class FeedbackSections(BaseModel):
+    """v1.7 화면용 단계별 요약: 1 합격작 특징 · 2 잘한 점 · 3 더 좋아지려면."""
+
+    traits: FeedbackStep
+    strengths: FeedbackStep
+    improve: FeedbackImproveStep
+
+
 class FeedbackText(BaseModel):
     """합격작 비교 피드백 (글만). 공개(PUBLISHED)된 것만 학생에게 간다."""
 
@@ -227,6 +259,9 @@ class FeedbackText(BaseModel):
     suggestions: str = Field(description="구체적인 개선 방향")
     basis: str | None = Field(
         default=None, description="비교 기준 안내 (같은 실기고사 합격작, 자료 출처)"
+    )
+    sections: FeedbackSections | None = Field(
+        default=None, description="v1.7 단계별 키워드·항목 (없으면 위 글만으로 표시)"
     )
 
 
