@@ -220,3 +220,68 @@ export function analysisView(comparison) {
       return { tone: 'info', text: '합격작 비교 분석은 준비 중이에요.', action: null, polling: false }
   }
 }
+
+// ---------------------------------------------------------------------------- 합격작 비교 글 하이라이트
+
+/** 비교 글에서 칠할 미술 용어 (긴 말부터 맞춤). 출제 소재 이름은 넣지 않는다 */
+export const ART_TERMS = [
+  '명암 대비',
+  '보색 대비',
+  '한난 대비',
+  '색상 대비',
+  '대각선 구도',
+  '대각선',
+  '구도',
+  '명암',
+  '보색',
+  '원근',
+  '공간감',
+  '양감',
+  '질감',
+  '광택',
+  '반사광',
+  '반사',
+  '하이라이트',
+  '금속',
+  '무채색',
+  '유채색',
+  '채도',
+  '배색',
+  '주조색',
+  '비대칭',
+  '확장',
+  '리듬',
+  '흐름',
+  '움직임',
+  '시선',
+  '여백',
+  '주제부',
+  '비례',
+  '겹침',
+  '단면',
+  '나선',
+  '물방울',
+  '튀김',
+]
+
+const TERM_RE = new RegExp(`(${[...ART_TERMS].sort((a, b) => b.length - a.length).join('|')})`, 'g')
+
+/**
+ * 문장 → [{ text, hl }] 조각. 미술 용어를 문장마다 앞에서부터 최대 limit개만 칠한다
+ * (너무 많이 칠하면 강조가 안 되므로). 같은 용어가 다시 나오면 두 번 칠하지 않는다.
+ */
+export function highlightTerms(sentence, limit = 2) {
+  const parts = []
+  const used = new Set()
+  let last = 0
+  for (const m of sentence.matchAll(TERM_RE)) {
+    if (used.size >= limit) break
+    if (used.has(m[0])) continue
+    used.add(m[0])
+    if (m.index > last) parts.push({ text: sentence.slice(last, m.index), hl: false })
+    parts.push({ text: m[0], hl: true })
+    last = m.index + m[0].length
+  }
+  if (last < sentence.length) parts.push({ text: sentence.slice(last), hl: false })
+  return parts
+}

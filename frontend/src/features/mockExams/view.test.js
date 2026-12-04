@@ -175,3 +175,20 @@ describe('v1.5 합격작 비교 분석 상태', () => {
     }
   })
 })
+
+describe('합격작 비교 글 하이라이트', () => {
+  it('긴 용어를 먼저 맞추고 문장마다 두 개까지만 칠한다', async () => {
+    const { highlightTerms } = await import('./view')
+    const parts = highlightTerms('명암 대비가 강하고 대각선 구도로 배치해 광택을 살렸어요.')
+    expect(parts.filter((p) => p.hl).map((p) => p.text)).toEqual(['명암 대비', '대각선 구도'])
+    expect(parts.map((p) => p.text).join('')).toBe(
+      '명암 대비가 강하고 대각선 구도로 배치해 광택을 살렸어요.',
+    )
+  })
+
+  it('같은 용어는 한 번만, 용어가 없으면 문장 그대로', async () => {
+    const { highlightTerms } = await import('./view')
+    expect(highlightTerms('광택과 광택').filter((p) => p.hl)).toHaveLength(1)
+    expect(highlightTerms('잘 그렸어요.')).toEqual([{ text: '잘 그렸어요.', hl: false }])
+  })
+})

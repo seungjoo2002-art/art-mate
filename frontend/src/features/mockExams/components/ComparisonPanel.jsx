@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
-import { ChevronRight, LoaderCircle } from 'lucide-react'
+import { ChevronDown, ChevronRight, ChevronUp, LoaderCircle } from 'lucide-react'
 import { Link, useLocation } from 'react-router-dom'
 import { MASCOT_POSES } from '../../../components/mascot/poses'
 import { toErrorMessage } from '../../../utils/errorMessages'
 import { AI_DISCLOSURE } from '../../aiSafety/messages'
 import { splitSentences } from '../../growth/insightsView'
 import { requestAnalysis } from '../api'
-import { analysisView } from '../view'
+import { analysisView, highlightTerms } from '../view'
 import ui from './ComparisonPanel.module.css'
 
 const POLL_MS = 4000
@@ -178,9 +178,7 @@ function Steps({ feedback: fb }) {
                 </p>
                 <p className={ui.say}>{s.say}</p>
                 {splitSentences(s.text ?? '').map((line) => (
-                  <p key={line} className={ui.text}>
-                    {line}
-                  </p>
+                  <Line key={line} text={line} />
                 ))}
               </div>
             </section>
@@ -220,14 +218,22 @@ function Steps({ feedback: fb }) {
         <div className={`${ui.bubble} ${step.tone}`}>
           <p className={ui.say}>{step.say}</p>
           {shown.map((line) => (
-            <p key={line} className={ui.text}>
-              {line}
-            </p>
+            <Line key={line} text={line} />
           ))}
           <span className={ui.bubbleFoot}>
             {hasMore && (
-              <button type="button" className={ui.more} onClick={() => setOpen((v) => !v)}>
-                {open ? '접기' : '자세히'}
+              <button
+                type="button"
+                className={ui.more}
+                aria-expanded={open}
+                onClick={() => setOpen((v) => !v)}
+              >
+                {open ? '접기' : '더 보기'}
+                {open ? (
+                  <ChevronUp size={14} strokeWidth={2.6} aria-hidden />
+                ) : (
+                  <ChevronDown size={14} strokeWidth={2.6} aria-hidden />
+                )}
               </button>
             )}
             {current < steps.length - 1 && (
@@ -264,5 +270,22 @@ function Notes({ fb, open, onToggle }) {
         </>
       )}
     </div>
+  )
+}
+
+/** 한 문장: 미술 용어 두 개까지 형광펜 (말풍선 색 계열) */
+function Line({ text }) {
+  return (
+    <p className={ui.text}>
+      {highlightTerms(text).map((part, i) =>
+        part.hl ? (
+          <mark key={i} className={ui.hl}>
+            {part.text}
+          </mark>
+        ) : (
+          part.text
+        ),
+      )}
+    </p>
   )
 }
