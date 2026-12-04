@@ -62,6 +62,7 @@ from app.models.mock_exam import (
     TrendSummary,
     University,
 )
+from app.services.mock_exam_feedback_view import FEEDBACK_SECTIONS_KEY
 
 logger = logging.getLogger(__name__)
 
@@ -1173,6 +1174,13 @@ async def analyze_student_image(
         "student_subject_matter": parsed["subject_matter"],
     }
     allowed = set(keys)
+    # v1.7 단계별 요약: 항목마다 근거로 쓸 수 있는 특징 키 (실제 비교 결과에 있는 것만)
+    groups = {
+        "traits": {f["key"] for f in feats if f["common"]},
+        "shared": set(comparison["shared"]),
+        "improve": set(comparison["missing"]) | set(comparison["unclear"]),
+        "keep": set(comparison["student_distinctive"]) | set(comparison["shared"]),
+    }
     t2 = time.monotonic()
     feedback, resp2 = await ai.call(
         MockExamAiPurpose.STUDENT_FEEDBACK,
@@ -1181,7 +1189,7 @@ async def analyze_student_image(
         prompt=prompts.feedback_prompt(context),
         images=[jpeg],
         schema=prompts.FEEDBACK_SCHEMA,
-        parse=lambda d: prompts.validate_feedback(d, allowed),
+        parse=lambda d: prompts.validate_feedback(d, allowed, groups),
         attempt_id=attempt_id,
         label=label,
         exam_id=exam_id,
@@ -1341,6 +1349,9 @@ class StudentAnalysis:
                 "subject_matter": parsed["subject_matter"],
             }
             row.comparison = comparison | {"latency_ms": r["latency_ms"]}
+            if feedback.get("sections"):
+                # v1.7 화면용 단계별 요약 (검증 통과분). 없으면 화면은 기존 글 방식
+                row.comparison = row.comparison | {FEEDBACK_SECTIONS_KEY: feedback["sections"]}
             row.model = student_model
             row.analyzed_at = now
             # 같은 응시의 이전 공개 피드백은 숨긴다 (최신 사진 기준 1개)

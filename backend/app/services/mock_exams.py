@@ -90,6 +90,7 @@ from app.schemas.mock_exams import (
     AttemptSummary,
     ComparisonState,
     DepartmentChoice,
+    FeedbackSections,
     FeedbackText,
     MaterialImage,
     MockExamUnitRead,
@@ -108,6 +109,7 @@ from app.services import ai_consent_policy as consent_policy
 from app.services.artwork_timer import ArtworkTimerService
 from app.services.artworks import ArtworkService
 from app.services.mock_exam_analysis import analysis_version, monthly_spent, reference_ready
+from app.services.mock_exam_feedback_view import build_sections
 
 # 모의고사 작품의 제작 단계: 스케치·중간은 선택, 완성(마지막 단계 = 예전 FINAL)은 제출에 필수
 ATTEMPT_STAGES = ("스케치", "중간", "완성")
@@ -691,6 +693,7 @@ class MockExamService:
                 differences=fb.differences,
                 suggestions=fb.suggestions,
                 basis=self._basis(r),
+                sections=await self._feedback_sections(fb, r.exam.id),
             )
         return AttemptDetail(
             **self._summary(attempt, r).model_dump(),
@@ -699,6 +702,30 @@ class MockExamService:
             comparison=comparison,
             feedback=feedback,
         )
+
+    async def _feedback_sections(
+        self, fb: MockExamFeedback, exam_id: uuid.UUID
+    ) -> FeedbackSections | None:
+        """v1.7 단계별 키워드·항목: 저장된 분석 결과만 읽는다 (AI 호출 없음, 기존 결과도 그대로)."""
+        if fb.analysis_id is None:
+            return None
+        analysis = await self.session.get(MockExamInternalAnalysis, fb.analysis_id)
+        if analysis is None:
+            return None
+        rows = (
+            await self.session.execute(
+                select(ExamCommonFeature.feature_key, ExamCommonFeature.evidence).where(
+                    ExamCommonFeature.exam_id == exam_id,
+                    ExamCommonFeature.analysis_version == analysis.analysis_version,
+                )
+            )
+        ).all()
+        common = [
+            (key, str(ev.get("label") or key), float(ev.get("ratio") or 0))
+            for key, ev in rows
+            if isinstance(ev, dict) and ev.get("common")
+        ]
+        return build_sections(analysis.comparison, list(fb.improvement_keys or []), common)
 
     @staticmethod
     def _basis(r: _ExamRow) -> str:

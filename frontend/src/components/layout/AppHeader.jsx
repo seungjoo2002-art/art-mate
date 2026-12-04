@@ -2,6 +2,7 @@ import { useCallback } from 'react'
 import { Bell } from 'lucide-react'
 import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../../app/providers/AuthContext'
+import BrandLogo from '../brand/BrandLogo'
 import { listNotifications } from '../../features/notifications/api'
 import { useAsync } from '../../hooks/useAsync'
 import styles from './AppHeader.module.css'
@@ -20,7 +21,7 @@ export default function AppHeader() {
   return (
     <header className={`${styles.header} ${zine ? styles.zine : ''}`}>
       <Link to="/home" className={styles.logo}>
-        <span className={styles.mark}>A</span>
+        <BrandLogo size={36} className={styles.mark} />
         <span className={styles.wordmark}>ART MATE</span>
       </Link>
       <div className={styles.actions}>

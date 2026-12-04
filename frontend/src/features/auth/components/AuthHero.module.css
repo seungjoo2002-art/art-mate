@@ -6,17 +6,13 @@
   text-align: center;
 }
 
+/* 서비스 로고 그림 (정사각형, 원본 색 그대로) */
 .logo {
-  display: grid;
-  place-items: center;
   width: 72px;
   height: 72px;
   margin-bottom: var(--space-4);
-  border-radius: var(--radius-xl);
-  background: var(--color-primary);
-  color: var(--color-text-on-dark); /* 로고: 주황 바탕 흰 A (로고는 대비 기준 예외) */
-  font-size: var(--text-2xl);
-  font-weight: var(--weight-bold);
+  object-fit: contain;
+  user-select: none;
 }
 
 .title {
