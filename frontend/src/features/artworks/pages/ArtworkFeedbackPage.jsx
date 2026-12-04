@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import FullScreenStatus from '../../../components/layout/FullScreenStatus'
 import TopBar from '../../../components/layout/TopBar'
+import MascotCheer from '../../../components/mascot/MascotCheer'
 import { Button } from '../../../components/ui'
 import { useAsync } from '../../../hooks/useAsync'
 import { formatUploadedAt } from '../../../utils/date'
@@ -75,7 +76,9 @@ export default function ArtworkFeedbackPage({ renderFeedback }) {
     <>
       <TopBar title={title} belowHeader />
       <main className={styles.body}>
-        <p className={styles.artwork}>{artwork.title}</p>
+        <MascotCheer pose="note" eyebrow={artwork.title}>
+          {stage ? `${stage.label} 단계 피드백이에요` : '작품 전체 피드백을 모아 봤어요'}
+        </MascotCheer>
         {stage &&
           (photos.length ? (
             <section className={styles.photos} aria-label={`${stage.label} 사진`}>

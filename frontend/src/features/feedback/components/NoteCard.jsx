@@ -86,7 +86,7 @@ export default function NoteCard({ note, options, onChanged }) {
           className={styles.icon}
           aria-label="첨삭 수정"
         >
-          <Pencil size={18} />
+          <Pencil size={16} />
         </Link>
         <button
           type="button"
@@ -95,7 +95,7 @@ export default function NoteCard({ note, options, onChanged }) {
           disabled={busy}
           aria-label="첨삭 삭제"
         >
-          <Trash2 size={18} />
+          <Trash2 size={16} />
         </button>
       </div>
 

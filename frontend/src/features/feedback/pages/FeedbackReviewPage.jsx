@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Check, Pause, PencilLine, Play } from 'lucide-react'
+import { Pause, Play } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
 import FullScreenStatus from '../../../components/layout/FullScreenStatus'
 import TopBar from '../../../components/layout/TopBar'
-import { Badge, Button, Card } from '../../../components/ui'
+import MascotCheer from '../../../components/mascot/MascotCheer'
+import { MASCOT_POSES } from '../../../components/mascot/poses'
+import { Button, Card } from '../../../components/ui'
 import { useAsync } from '../../../hooks/useAsync'
 import { useOptions } from '../../../hooks/useOptions'
 import { labelOf } from '../../../lib/options'
@@ -15,6 +17,7 @@ import { ORIGIN_LABELS } from '../feedbackKinds'
 import { displayTags, repeatedWeaknesses } from '../reviewSections'
 import { useEvidencePlayer } from '../useEvidencePlayer'
 import styles from './FeedbackReviewPage.module.css'
+import ui from './FeedbackReviewTalk.module.css'
 import { AiDisclosure } from '../../aiSafety/AiDisclosure'
 
 const STATUS_LABELS = {
@@ -59,55 +62,54 @@ export default function FeedbackReviewPage() {
 
   const canReview = feedback.review_mode === 'SELF'
   const approved = feedback.status === 'APPROVED'
-  const kindLabel = (kind, fallback) =>
-    options ? labelOf(options.feedback_item_kinds, kind) : fallback
   const categoryLabel = (code) => (options ? labelOf(options.weakness_categories, code) : code)
   const repeated = repeatedWeaknesses(feedback, growth)
   const tags = displayTags(feedback, categoryLabel)
 
-  const renderItems = (items) =>
-    items.length === 0 ? (
-      <p className={styles.empty}>언급되지 않음</p>
-    ) : (
-      <ul className={styles.items}>
-        {items.map((item) => (
-          <li key={item.id} className={styles.item}>
-            <p>{item.content}</p>
-            <div className={styles.meta}>
-              {item.category && <span className={styles.tag}>{categoryLabel(item.category)}</span>}
+  /** 말풍선 안 항목: 문장 + 작은 '원문'(펼치기) · '근거 듣기' */
+  const renderItems = (items) => (
+    <ul className={ui.items}>
+      {items.map((item) => (
+        <li key={item.id} className={ui.item}>
+          <p className={ui.itemText}>{item.content}</p>
+          {(item.evidence.some((e) => e.text) ||
+            item.evidence[0]?.start_ms != null ||
+            ORIGIN_LABELS[item.origin]) && (
+            <div className={ui.itemMeta}>
               {ORIGIN_LABELS[item.origin] && (
-                <span className={styles.origin}>{ORIGIN_LABELS[item.origin]}</span>
+                <span className={ui.origin}>{ORIGIN_LABELS[item.origin]}</span>
               )}
               {item.evidence[0]?.start_ms != null && (
                 <button
                   type="button"
-                  className={styles.listen}
+                  className={ui.mini}
                   onClick={() =>
                     player.play(item.id, item.evidence[0].start_ms, item.evidence.at(-1).end_ms)
                   }
                 >
-                  {player.playingKey === item.id ? <Pause size={14} /> : <Play size={14} />}
+                  {player.playingKey === item.id ? <Pause size={12} /> : <Play size={12} />}
                   근거 듣기
                 </button>
               )}
+              {item.evidence.some((e) => e.text) && (
+                <details className={ui.source}>
+                  <summary className={ui.mini}>원문</summary>
+                  <p>
+                    “
+                    {item.evidence
+                      .map((e) => e.text)
+                      .filter(Boolean)
+                      .join(' ')}
+                    ”
+                  </p>
+                </details>
+              )}
             </div>
-            {item.evidence.some((e) => e.text) && (
-              <details className={styles.evidence}>
-                <summary>첨삭 원문 보기</summary>
-                <p>
-                  “
-                  {item.evidence
-                    .map((e) => e.text)
-                    .filter(Boolean)
-                    .join(' ')}
-                  ”
-                </p>
-              </details>
-            )}
-          </li>
-        ))}
-      </ul>
-    )
+          )}
+        </li>
+      ))}
+    </ul>
+  )
 
   async function run(action, { after } = {}) {
     setBusy(true)
@@ -136,7 +138,7 @@ export default function FeedbackReviewPage() {
   return (
     <>
       <TopBar
-        title={feedback.artwork_title ?? '아트메이트 정리 결과'}
+        title="아트메이트 정리"
         belowHeader
         right={
           <span className={approved ? styles.statusDone : styles.statusTodo}>
@@ -178,126 +180,94 @@ export default function FeedbackReviewPage() {
                 담겨요.
               </Card>
             )}
+            {/* 안경 쓴 체크 고양이가 한 줄 요약을 말해 줌 */}
+            <MascotCheer pose="check" eyebrow="한 줄 요약">
+              {feedback.summary || '요약이 아직 없어요'}
+            </MascotCheer>
+
+            <ul className={ui.chips} aria-label="첨삭 분류">
+              {tags.map((tag) => (
+                <li key={tag.key} className={tag.needsWork ? ui.chipWork : ui.chip}>
+                  {tag.label}
+                  <span className={styles.srOnly}>
+                    {tag.needsWork ? ' (개선할 점 있음)' : ' (잘한 점)'}
+                  </span>
+                </li>
+              ))}
+              {/* v0.9.7 어느 단계의 피드백인지 · v0.9.8 기준 사진 */}
+              <li className={ui.chip}>
+                {feedback.stage_name ? `${feedback.stage_name} 단계` : '작품 전체'}
+              </li>
+              <li className={ui.chip}>{refsLabel(feedback.image_refs)}</li>
+            </ul>
             {feedback.recording_id && (
               <Link
                 to={`/artworks/${feedback.artwork_id}/recordings/${feedback.recording_id}/transcript`}
-                className={styles.transcriptLink}
+                className={ui.transcript}
               >
-                녹음 대본 보기 · 고치기 &gt;
+                녹음 대본 보기 · 고치기 ›
               </Link>
             )}
 
-            <section className={styles.section}>
-              <h2 className={styles.label}>전체 첨삭 요약</h2>
-              {feedback.summary ? (
-                <p className={styles.summary}>{feedback.summary}</p>
+            <Talk pose="good" tone={ui.toneGood} title="잘한 점">
+              {feedback.strengths.length ? (
+                renderItems(feedback.strengths)
               ) : (
-                <p className={styles.empty}>언급되지 않음</p>
+                <p className={ui.none}>이번 첨삭에는 언급되지 않았어요.</p>
               )}
-              {feedback.recording_id && feedback.summary && (
-                <AiDisclosure />
-              )}
-              {tags.length > 0 && (
-                <>
-                  <ul className={styles.chips} aria-label="첨삭 분류">
-                    {tags.map((tag) => (
-                      <li key={tag.key}>
-                        <Badge className={tag.needsWork ? undefined : styles.tagPraise}>
-                          {tag.label}
-                          <span className={styles.srOnly}>
-                            {tag.needsWork ? ' (개선할 점 있음)' : ' (잘한 점)'}
-                          </span>
-                        </Badge>
-                      </li>
-                    ))}
-                  </ul>
-                  {tags.some((t) => !t.needsWork) && tags.some((t) => t.needsWork) && (
-                    <p className={styles.tagLegend} aria-hidden>
-                      주황색은 개선할 점이 나온 주제예요.
-                    </p>
-                  )}
-                </>
-              )}
-              {/* v0.9.7 어느 단계의 피드백인지 */}
-              <div className={styles.chips}>
-                <Badge>
-                  {feedback.stage_name ? `${feedback.stage_name} 단계 피드백` : '작품 전체 피드백'}
-                </Badge>
-                {/* v0.9.8 원본 피드백의 기준 사진 (전사·요약도 같은 연결) */}
-                <Badge>{refsLabel(feedback.image_refs)}</Badge>
-              </div>
-            </section>
+            </Talk>
 
-            {/* 메모지: 잘한 점(아이보리) · 개선할 점(연한 주황) */}
-            <section className={`${styles.section} ${styles.memo} ${styles.memoGood}`}>
-              <h2 className={styles.label}>
-                <Check size={16} strokeWidth={2.4} aria-hidden /> 잘한 점
-              </h2>
-              {renderItems(feedback.strengths)}
-            </section>
-
-            <section className={`${styles.section} ${styles.memo} ${styles.memoFix}`}>
-              <h2 className={styles.label}>
-                <PencilLine size={16} strokeWidth={2.2} aria-hidden /> 개선할 점
-              </h2>
+            <Talk pose="practice" tone={ui.toneFix} title="개선할 점">
               {feedback.weaknesses.length === 0 && feedback.fixes.length === 0 ? (
-                <p className={styles.empty}>언급되지 않음</p>
+                <p className={ui.none}>이번 첨삭에는 언급되지 않았어요.</p>
               ) : (
                 <>
-                  {feedback.weaknesses.length > 0 && (
-                    <div className={styles.subBlock}>
-                      <h3 className={styles.subLabel}>{kindLabel('WEAKNESS', '부족한 점')}</h3>
-                      {renderItems(feedback.weaknesses)}
-                    </div>
-                  )}
+                  {feedback.weaknesses.length > 0 && renderItems(feedback.weaknesses)}
                   {feedback.fixes.length > 0 && (
-                    <div className={`${styles.subBlock} ${styles.subBlockFix}`}>
-                      <h3 className={styles.subLabel}>이렇게 수정해 보세요</h3>
+                    <div className={ui.fixBox}>
+                      <span className={ui.fixLabel}>이렇게 수정해 보세요</span>
                       {renderItems(feedback.fixes)}
                     </div>
                   )}
                 </>
               )}
-            </section>
+            </Talk>
 
-            <section className={styles.section}>
-              <h2 className={styles.label}>반복 약점</h2>
-              {repeated.status === 'found' ? (
-                <>
-                  <div className={styles.chips}>
-                    {repeated.items.map((item) => (
-                      <Badge key={item.category}>{categoryLabel(item.category)}</Badge>
-                    ))}
-                  </div>
-                  <p className={styles.hint}>
-                    이전에 확정한 첨삭에서도 지적된 약점이에요 (
-                    {repeated.items.map((item) => `${categoryLabel(item.category)} ${item.artworkCount}작품`).join(', ')}
-                    ).
-                  </p>
-                </>
-              ) : (
-                <p className={styles.empty}>
-                  {repeated.status === 'insufficient'
-                    ? '아직 확정한 첨삭이 적어서 반복 약점을 판단하기 어려워요.'
-                    : repeated.status === 'none'
-                      ? '이번 첨삭에서 이전과 반복된 약점은 없어요.'
-                      : '반복 약점 정보를 불러오지 못했어요.'}
-                </p>
-              )}
-            </section>
+            {feedback.next_tips.length > 0 && (
+              <Talk pose="teacher" tone={ui.toneTip} title="다음 작품에서 연습해 봐요">
+                {renderItems(feedback.next_tips)}
+              </Talk>
+            )}
 
-            <section className={styles.section}>
-              <h2 className={styles.label}>다음 작품 연습 과제</h2>
-              {renderItems(feedback.next_tips)}
-            </section>
+            {repeated.status === 'found' && (
+              <div className={ui.repeat}>
+                <span className={ui.repeatChips}>
+                  {repeated.items.map((item) => (
+                    <span key={item.category} className={ui.chipWork}>
+                      {categoryLabel(item.category)}
+                    </span>
+                  ))}
+                </span>
+                <span className={ui.repeatText}>
+                  이전 첨삭{' '}
+                  {repeated.items
+                    .map((item) => `${categoryLabel(item.category)} ${item.artworkCount}작품`)
+                    .join(', ')}
+                  에서도 나온 약점이에요
+                </span>
+              </div>
+            )}
+
+            <AiDisclosure />
             {player.error && <p className={styles.error}>{player.error}</p>}
             {actionError && <p className={styles.error}>{actionError}</p>}
 
             {canReview ? (
-              <div className={approved ? styles.actions : `${styles.actions} ${styles.actionsSticky}`}>
+              <div className={ui.actions}>
                 {approved ? (
-                  <Button
-                    variant="soft"
+                  <button
+                    type="button"
+                    className={ui.pillSoft}
                     disabled={busy}
                     onClick={() =>
                       run(() => reopenFeedback(feedback.id, feedback.version), {
@@ -306,10 +276,20 @@ export default function FeedbackReviewPage() {
                     }
                   >
                     확정 취소하고 수정하기
-                  </Button>
+                  </button>
                 ) : (
                   <>
-                    <Button
+                    <button
+                      type="button"
+                      className={ui.pillSoft}
+                      disabled={busy}
+                      onClick={() => setEditing(true)}
+                    >
+                      수정하기
+                    </button>
+                    <button
+                      type="button"
+                      className={ui.pill}
                       disabled={busy}
                       onClick={() =>
                         run(() => approveFeedback(feedback.id, feedback.version), {
@@ -318,10 +298,7 @@ export default function FeedbackReviewPage() {
                       }
                     >
                       {busy ? '처리하는 중…' : '이대로 확정하기'}
-                    </Button>
-                    <Button variant="soft" disabled={busy} onClick={() => setEditing(true)}>
-                      수정하기
-                    </Button>
+                    </button>
                   </>
                 )}
               </div>
@@ -341,4 +318,21 @@ function refsLabel(refs) {
   if (refs?.status === 'CONFIRMED') return `기준 사진 ${count}장 · 확인됨`
   if (refs?.status === 'SUGGESTED') return `기준 사진 ${count}장 · 확인 필요`
   return '기준 사진 없음'
+}
+
+/** 고양이 + 말풍선 섹션 (분석 리포트와 같은 말투) */
+function Talk({ pose, tone, title, children }) {
+  return (
+    <section className={ui.talk} aria-label={title}>
+      <img
+        className={`${ui.cat} ${pose === 'growth' ? ui.multiply : ''}`}
+        src={MASCOT_POSES[pose]}
+        alt=""
+      />
+      <div className={`${ui.bubble} ${tone}`}>
+        <h2 className={ui.title}>{title}</h2>
+        {children}
+      </div>
+    </section>
+  )
 }
