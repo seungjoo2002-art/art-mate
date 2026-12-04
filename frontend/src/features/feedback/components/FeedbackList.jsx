@@ -154,9 +154,11 @@ export default function FeedbackList({
     return (
       <div className={styles.section}>
         <div className={styles.listHead}>
-          <h2 className={styles.heading}>작품 전체 피드백 {groups.total}개</h2>
-          <AddFeedbackButtons artworkId={artworkId} compact />
+          <h2 className={styles.heading}>
+            받은 피드백 <span className={styles.headingCount}>{groups.total}개</span>
+          </h2>
         </div>
+        <AddFeedbackButtons artworkId={artworkId} labeled />
         {actionError && <p className={styles.error}>{actionError}</p>}
         {groups.common.length
           ? list(groups.common)
