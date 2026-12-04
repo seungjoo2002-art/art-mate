@@ -114,15 +114,29 @@
 }
 
 .toneTeacher {
+  --tone: #a99ff0;
   background: #f3f1fd;
 }
 
 .toneGood {
+  --tone: #86c99a;
   background: #f1f7f2;
 }
 
 .toneGrowth {
+  --tone: #f2933a;
   background: #fff6ea;
+}
+
+/* 미술 용어 형광펜: 글자 아래쪽 절반만 말풍선 색으로 */
+.hl {
+  padding: 0 2px;
+  background: linear-gradient(
+    transparent 55%,
+    color-mix(in srgb, var(--tone, var(--color-primary)) 45%, transparent) 55%
+  );
+  color: inherit;
+  font-weight: var(--weight-semibold);
 }
 
 .bubbleInfo {
@@ -146,27 +160,43 @@
 .bubbleFoot {
   display: flex;
   justify-content: flex-end;
-  gap: var(--space-3);
+  gap: var(--space-2);
+  margin-top: 2px;
 }
 
 .bubbleFoot:empty {
   display: none;
 }
 
-.more {
-  font-size: var(--text-xs);
-  font-weight: var(--weight-bold);
-  color: var(--color-text-sub);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
+.more,
 .next {
   display: inline-flex;
   align-items: center;
+  gap: 2px;
+  height: 28px;
+  padding: 0 8px 0 12px;
+  border-radius: var(--radius-full);
   font-size: var(--text-xs);
   font-weight: var(--weight-bold);
-  color: var(--color-primary-text);
+  transition: transform 0.1s;
+}
+
+.more:active,
+.next:active {
+  transform: scale(0.94);
+}
+
+/* 더 보기·접기: 흰 동그란 알약 */
+.more {
+  background: rgb(255 255 255 / 85%);
+  color: var(--color-text-sub);
+  box-shadow: 0 1px 4px rgba(31, 31, 31, 0.08);
+}
+
+/* 다음: 말풍선 색 알약 */
+.next {
+  background: color-mix(in srgb, var(--tone, var(--color-primary)) 30%, #fff);
+  color: var(--color-text);
 }
 
 .action {
